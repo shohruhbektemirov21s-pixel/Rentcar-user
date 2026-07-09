@@ -1,0 +1,30 @@
+# --- Yadro ---
+Django==5.1.4
+djangorestframework==3.15.2
+djangorestframework-simplejwt==5.3.1
+djangorestframework-gis==1.1
+django-cors-headers==4.6.0
+django-environ==0.11.2
+psycopg[binary]==3.2.3
+
+# --- Real-time / fon vazifalari ---
+channels==4.1.0
+channels-redis==4.2.0
+daphne==4.1.2  # ASGI server (Channels / WebSocket)
+celery==5.4.0
+redis==5.2.0
+
+# --- Fayl saqlash (S3 / MinIO) + rasm ---
+django-storages==1.14.4
+boto3==1.35.71
+Pillow==11.0.0
+
+# --- Server ---
+gunicorn==23.0.0
+uvicorn[standard]==0.32.1
+
+# --- Tashqi so'rovlar (SMS / MyID / to'lov adapterlari) ---
+httpx==0.28.1
+
+# --- Kuzatuvchanlik (observability) ---
+sentry-sdk==2.19.2

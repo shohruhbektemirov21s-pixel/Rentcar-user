@@ -1,0 +1,12 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "DJ", "C4"]
+# DJ001: null=True on string fields — loyiha konvensiyasi bo'yicha ba'zan zarur.
+ignore = ["B008"]  # DRF'da funksiya argumentida chaqiruv (Depends-like) keng tarqalgan.
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config"]

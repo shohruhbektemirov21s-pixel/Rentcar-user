@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "RentCar",
+    "slug": "rentcar",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "rentcar",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1220"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "uz.rentcar.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Yaqin-atrofdagi bo'sh mashinalarni ko'rsatish uchun joylashuvingiz kerak.",
+        "NSPhotoLibraryUsageDescription": "Mashina rasmlarini yuklash uchun galereyaga kirish kerak."
+      }
+    },
+    "android": {
+      "package": "uz.rentcar.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1220"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yaqin-atrofdagi bo'sh mashinalarni ko'rsatish uchun joylashuvingiz kerak."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mashina rasmlarini yuklash uchun galereyaga kirish kerak."
+        }
+      ],
+      "expo-asset"
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:8000/api"
+    }
+  }
+}

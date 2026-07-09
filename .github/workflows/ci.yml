@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        # PostGIS kerak: geo-qidiruv (Car.location, ST_DWithin) uchun.
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: rentcar
+          POSTGRES_USER: rentcar
+          POSTGRES_PASSWORD: rentcar
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rentcar"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://rentcar:rentcar@localhost:5432/rentcar
+      SECRET_KEY: ci-secret
+      DJANGO_SETTINGS_MODULE: config.settings.test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GDAL (GeoDjango uchun)
+        run: sudo apt-get update && sudo apt-get install -y gdal-bin libgdal-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Migrations check
+        run: python manage.py makemigrations --check --dry-run
+      - name: Tests
+        run: pytest

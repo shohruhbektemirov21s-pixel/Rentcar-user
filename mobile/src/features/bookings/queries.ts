@@ -1,0 +1,59 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { bookingsApi } from '@/api';
+import type {
+  Booking,
+  CreateBookingPayload,
+  CreateIncidentPayload,
+  Paginated,
+} from '@/api/types';
+import { queryKeys } from '@/lib/queryClient';
+
+export function useBookings() {
+  return useQuery<Paginated<Booking>>({
+    queryKey: queryKeys.bookings,
+    queryFn: () => bookingsApi.listBookings(),
+  });
+}
+
+export function useBooking(id: string) {
+  return useQuery<Booking>({
+    queryKey: queryKeys.booking(id),
+    queryFn: () => bookingsApi.getBooking(id),
+    enabled: !!id,
+  });
+}
+
+export function useCreateBooking() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateBookingPayload) => bookingsApi.createBooking(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.bookings });
+    },
+  });
+}
+
+type Transition = 'confirm' | 'start' | 'return' | 'cancel';
+
+export function useBookingTransition(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (action: Transition) => bookingsApi.transitionBooking(id, action),
+    onSuccess: (booking) => {
+      qc.setQueryData(queryKeys.booking(id), booking);
+      qc.invalidateQueries({ queryKey: queryKeys.bookings });
+    },
+  });
+}
+
+export function useAddIncident(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateIncidentPayload) => bookingsApi.addIncident(id, payload),
+    onSuccess: (booking) => {
+      qc.setQueryData(queryKeys.booking(id), booking);
+      qc.invalidateQueries({ queryKey: queryKeys.bookings });
+    },
+  });
+}
