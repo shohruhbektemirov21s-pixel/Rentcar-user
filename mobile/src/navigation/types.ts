@@ -17,6 +17,8 @@ export type RootStackParamList = {
   // Owner oqimi
   MyCars: undefined;
   CarForm: { carId?: string };
+  // Payoutlar (M7.3) — owner uchun
+  Payouts: undefined;
 };
 
 export type MainTabsParamList = {

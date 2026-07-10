@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { toApiError } from '@/api';
-import type { CarStatus } from '@/api/types';
+import type { CarStatus, FuelPolicy } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Loading } from '@/components/StateViews';
 import { TextField } from '@/components/TextField';
@@ -17,7 +17,7 @@ import {
   useUploadPhoto,
 } from '@/features/cars/queries';
 import { t } from '@/lib/i18n';
-import { carStatusMeta, ownerEditableStatuses } from '@/lib/status';
+import { carStatusMeta, fuelPolicyLabels, ownerEditableStatuses } from '@/lib/status';
 import { palette, radius, spacing, typography } from '@/lib/theme';
 import type { RootStackScreenProps } from '@/navigation/types';
 import { useLocation } from '@/lib/useLocation';
@@ -50,6 +50,10 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
   const [description, setDescription] = useState('');
   const [coords, setCoords] = useState<Coords | null>(null);
   const [status, setStatus] = useState<CarStatus>('available');
+  // M7.5 maydonlari
+  const [kmLimit, setKmLimit] = useState('');
+  const [fuelPolicy, setFuelPolicy] = useState<FuelPolicy>('full_to_full');
+  const [techPassport, setTechPassport] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   // Tahrirlashda mavjud qiymatlarni yuklaymiz.
@@ -65,6 +69,9 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
     setAddress(car.address);
     setDescription(car.description);
     setStatus(car.status);
+    setKmLimit(car.km_limit_per_day != null ? String(car.km_limit_per_day) : '');
+    setFuelPolicy(car.fuel_policy);
+    setTechPassport(car.tech_passport_no);
     if (car.latitude != null && car.longitude != null) {
       setCoords({ lat: car.latitude, lng: car.longitude });
     }
@@ -129,6 +136,9 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
       lng: coords.lng,
       address: address.trim(),
       description: description.trim(),
+      km_limit_per_day: kmLimit ? Number(kmLimit) : null,
+      fuel_policy: fuelPolicy,
+      tech_passport_no: techPassport.trim(),
     };
 
     if (editing) {
@@ -206,6 +216,43 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
           keyboardType="number-pad"
           placeholder="0"
           hint={t.owner.depositHint}
+        />
+        <TextField
+          label={`${t.owner.kmLimit} (${t.common.km})`}
+          value={kmLimit}
+          onChangeText={(v) => setKmLimit(v.replace(/[^\d]/g, ''))}
+          keyboardType="number-pad"
+          placeholder="200"
+          hint={t.owner.kmLimitHint}
+        />
+
+        {/* Yoqilg'i siyosati (M7.5) */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{t.owner.fuelPolicy}</Text>
+          <View style={styles.chipRow}>
+            {(Object.keys(fuelPolicyLabels) as FuelPolicy[]).map((fp) => (
+              <Pressable
+                key={fp}
+                accessibilityRole="button"
+                accessibilityState={{ selected: fuelPolicy === fp }}
+                onPress={() => setFuelPolicy(fp)}
+                style={[styles.chip, fuelPolicy === fp && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, fuelPolicy === fp && styles.chipTextActive]}>
+                  {fuelPolicyLabels[fp]}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <TextField
+          label={t.owner.techPassport}
+          value={techPassport}
+          onChangeText={setTechPassport}
+          placeholder={t.owner.techPassportPh}
+          autoCapitalize="characters"
+          maxLength={20}
         />
         <TextField label={t.owner.address} value={address} onChangeText={setAddress} placeholder={t.owner.addressPh} />
         <TextField

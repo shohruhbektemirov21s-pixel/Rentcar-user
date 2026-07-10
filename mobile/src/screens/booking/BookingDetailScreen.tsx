@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { toApiError } from '@/api';
+import type { DisputeType } from '@/api/types';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { DisputeModal } from '@/components/DisputeModal';
 import { ErrorView, Loading } from '@/components/StateViews';
 import { IncidentModal } from '@/components/IncidentModal';
+import { ReviewModal } from '@/components/ReviewModal';
 import {
   useAddIncident,
   useBooking,
@@ -14,8 +16,10 @@ import {
 } from '@/features/bookings/queries';
 import { useOpenRoom } from '@/features/chat/queries';
 import { useDisputes, useOpenDispute } from '@/features/disputes/queries';
+import { useCreateReview } from '@/features/reviews/queries';
 import { formatDate, formatSom } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { inspectionPhaseForStatus } from '@/lib/inspection';
 import {
   bookingActions,
   bookingStatusMeta,
@@ -27,6 +31,8 @@ import { palette, radius, spacing, typography } from '@/lib/theme';
 import type { RootStackScreenProps } from '@/navigation/types';
 import { useAuthStore } from '@/store/authStore';
 
+import { InspectionSection } from './InspectionSection';
+
 export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<'BookingDetail'>) {
   const { bookingId } = route.params;
   const currentUserId = useAuthStore((s) => s.user?.id);
@@ -36,10 +42,14 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
   const openRoom = useOpenRoom();
   const disputesQuery = useDisputes();
   const openDispute = useOpenDispute(bookingId);
+  const createReview = useCreateReview(bookingId, query.data?.car.id);
 
   const [error, setError] = useState<string | null>(null);
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [disputeOpen, setDisputeOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  // Sharh yuborilgach (yoki backend already_reviewed desa) tugma yashiriladi.
+  const [reviewed, setReviewed] = useState(false);
 
   if (query.isLoading) return <Loading />;
   if (query.isError || !query.data) {
@@ -55,6 +65,8 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
   const myDispute = disputesQuery.data?.results.find((d) => d.booking === bookingId);
   const canDispute =
     isRenter && canOpenDispute(booking.status, payment?.deposit_status) && !myDispute;
+  const canReview = booking.status === 'completed' && !reviewed;
+  const inspectionPhase = inspectionPhaseForStatus(booking.status);
 
   const run = (action: 'confirm' | 'start' | 'return' | 'cancel') => {
     setError(null);
@@ -73,12 +85,38 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
     });
   };
 
-  const submitDispute = (reason: string) => {
+  const submitDispute = (reason: string, type: DisputeType) => {
     setError(null);
-    openDispute.mutate(reason, {
-      onSuccess: () => setDisputeOpen(false),
-      onError: (err) => setError(toApiError(err).message),
-    });
+    openDispute.mutate(
+      { reason, type },
+      {
+        onSuccess: () => setDisputeOpen(false),
+        onError: (err) => setError(toApiError(err).message),
+      },
+    );
+  };
+
+  const submitReview = (rating: number, text: string) => {
+    setError(null);
+    createReview.mutate(
+      { rating, text },
+      {
+        onSuccess: () => {
+          setReviewed(true);
+          setReviewOpen(false);
+        },
+        onError: (err) => {
+          const apiErr = toApiError(err);
+          if (apiErr.code === 'already_reviewed') {
+            // Allaqachon sharh yozilgan — tugmani xuddi muvaffaqiyatdek yashiramiz.
+            setReviewed(true);
+            setReviewOpen(false);
+            return;
+          }
+          setError(apiErr.message);
+        },
+      },
+    );
   };
 
   return (
@@ -123,6 +161,14 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
           )}
         </View>
 
+        {inspectionPhase ? (
+          <InspectionSection
+            bookingId={bookingId}
+            phase={inspectionPhase}
+            onError={setError}
+          />
+        ) : null}
+
         {myDispute ? (
           <View style={styles.card}>
             <View style={styles.headerRow}>
@@ -153,6 +199,9 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
           onPress={openChat}
           loading={openRoom.isPending}
         />
+        {canReview ? (
+          <Button title={t.review.rate} onPress={() => setReviewOpen(true)} />
+        ) : null}
         {canDispute ? (
           <Button
             title={t.dispute.open}
@@ -204,6 +253,13 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
         submitting={openDispute.isPending}
         onClose={() => setDisputeOpen(false)}
         onSubmit={submitDispute}
+      />
+
+      <ReviewModal
+        visible={reviewOpen}
+        submitting={createReview.isPending}
+        onClose={() => setReviewOpen(false)}
+        onSubmit={submitReview}
       />
     </View>
   );

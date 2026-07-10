@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import type { DisputeType } from '@/api/types';
 import { t } from '@/lib/i18n';
+import { disputeTypeLabels, disputeTypes } from '@/lib/status';
 import { palette, radius, spacing, typography } from '@/lib/theme';
 
 import { Button } from './Button';
@@ -11,12 +13,13 @@ interface DisputeModalProps {
   visible: boolean;
   submitting: boolean;
   onClose: () => void;
-  onSubmit: (reason: string) => void;
+  onSubmit: (reason: string, type: DisputeType) => void;
 }
 
-/** Ijarachi zalog ushlanishiga e'tiroz sababi (dispute) kiritadi. */
+/** Ijarachi zalog ushlanishiga e'tiroz sababi va turini (M7.4) kiritadi. */
 export function DisputeModal({ visible, submitting, onClose, onSubmit }: DisputeModalProps) {
   const [reason, setReason] = useState('');
+  const [type, setType] = useState<DisputeType>('deposit');
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
@@ -26,7 +29,7 @@ export function DisputeModal({ visible, submitting, onClose, onSubmit }: Dispute
       return;
     }
     setError(null);
-    onSubmit(value);
+    onSubmit(value, type);
   };
 
   return (
@@ -35,6 +38,24 @@ export function DisputeModal({ visible, submitting, onClose, onSubmit }: Dispute
         <View style={styles.sheet}>
           <Text style={styles.title}>{t.dispute.open}</Text>
           <Text style={styles.hint}>{t.dispute.openHint}</Text>
+
+          <Text style={styles.typeLabel}>{t.dispute.typeLabel}</Text>
+          <View style={styles.typeRow}>
+            {disputeTypes.map((value) => (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: type === value }}
+                onPress={() => setType(value)}
+                style={[styles.chip, type === value && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, type === value && styles.chipTextActive]}>
+                  {disputeTypeLabels[value]}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
           <TextField
             label={t.dispute.reasonLabel}
             value={reason}
@@ -75,6 +96,20 @@ const styles = StyleSheet.create({
   },
   title: { ...typography.h2, color: palette.text },
   hint: { ...typography.caption, color: palette.textMuted, marginBottom: spacing.sm },
+  typeLabel: { ...typography.caption, color: palette.textMuted },
+  typeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm },
+  chip: {
+    paddingHorizontal: spacing.md,
+    height: 40,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: palette.border,
+    backgroundColor: palette.surfaceAlt,
+    justifyContent: 'center',
+  },
+  chipActive: { borderColor: palette.primary, backgroundColor: `${palette.primary}22` },
+  chipText: { ...typography.bodyBold, color: palette.textMuted },
+  chipTextActive: { color: palette.primary },
   actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   action: { flex: 1 },
 });

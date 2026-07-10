@@ -1,4 +1,12 @@
-import type { BookingStatus, CarStatus, DepositStatus, DisputeStatus } from '@/api/types';
+import type {
+  BookingStatus,
+  CarStatus,
+  DepositStatus,
+  DisputeStatus,
+  DisputeType,
+  FuelPolicy,
+  PayoutStatus,
+} from '@/api/types';
 import { t } from './i18n';
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
@@ -24,6 +32,28 @@ export const disputeStatusMeta: Record<DisputeStatus, { label: string; tone: Ton
   resolved_release: { label: t.dispute.statusReleased, tone: 'success' },
   resolved_capture: { label: t.dispute.statusCapture, tone: 'info' },
   rejected: { label: t.dispute.statusRejected, tone: 'danger' },
+};
+
+/** E'tiroz turlari — modal chiplar tartibi ham shu (M7.4). */
+export const disputeTypes: DisputeType[] = ['deposit', 'damage', 'service', 'other'];
+
+export const disputeTypeLabels: Record<DisputeType, string> = {
+  deposit: t.dispute.typeDeposit,
+  damage: t.dispute.typeDamage,
+  service: t.dispute.typeService,
+  other: t.dispute.typeOther,
+};
+
+/** Payout holati (M7.3): pending=warning, paid=success. */
+export const payoutStatusMeta: Record<PayoutStatus, { label: string; tone: Tone }> = {
+  pending: { label: t.payouts.statusPending, tone: 'warning' },
+  paid: { label: t.payouts.statusPaid, tone: 'success' },
+};
+
+/** Yoqilg'i siyosati nomlari (M7.5). */
+export const fuelPolicyLabels: Record<FuelPolicy, string> = {
+  full_to_full: t.car.fuelFullToFull,
+  same_level: t.car.fuelSameLevel,
 };
 
 /** Ijarachi e'tiroz bildira oladimi: ijara yakunlangan + zalog ushlangan bo'lsa. */

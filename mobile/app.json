@@ -47,6 +47,12 @@
           "photosPermission": "Mashina rasmlarini yuklash uchun galereyaga kirish kerak."
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "color": "#3B82F6"
+        }
+      ],
       "expo-asset"
     ],
     "extra": {

@@ -79,6 +79,13 @@ export function ProfileScreen({ navigation }: MainTabScreenProps<'Profile'>) {
         variant="secondary"
         onPress={() => navigation.navigate('MyCars')}
       />
+      {user.role === 'owner' ? (
+        <Button
+          title={t.payouts.title}
+          variant="secondary"
+          onPress={() => navigation.navigate('Payouts')}
+        />
+      ) : null}
       <Button
         title={t.profile.kyc}
         variant="secondary"

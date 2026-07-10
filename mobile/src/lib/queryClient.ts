@@ -36,4 +36,7 @@ export const queryKeys = {
   chatMessages: (roomId: string) => ['chatMessages', roomId] as const,
   disputes: ['disputes'] as const,
   dispute: (id: string) => ['dispute', id] as const,
+  carReviews: (carId: string) => ['carReviews', carId] as const,
+  inspectionPhotos: (bookingId: string) => ['inspectionPhotos', bookingId] as const,
+  payouts: ['payouts'] as const,
 };

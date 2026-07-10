@@ -11,11 +11,13 @@ import { CreateBookingScreen } from '@/screens/booking/CreateBookingScreen';
 import { BookingDetailScreen } from '@/screens/booking/BookingDetailScreen';
 import { ChatScreen } from '@/screens/chat/ChatScreen';
 import { KycScreen } from '@/screens/profile/KycScreen';
+import { PayoutsScreen } from '@/screens/profile/PayoutsScreen';
 import { MyCarsScreen } from '@/screens/owner/MyCarsScreen';
 import { CarFormScreen } from '@/screens/owner/CarFormScreen';
 import { useAuthStore } from '@/store/authStore';
 
 import { MainTabs } from './MainTabs';
+import { navigationRef } from './navigationRef';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -42,7 +44,7 @@ export function RootNavigator() {
   const authed = status === 'authenticated';
 
   return (
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme}>
       <Stack.Navigator
         screenOptions={{
           headerStyle: { backgroundColor: palette.surface },
@@ -85,6 +87,11 @@ export function RootNavigator() {
               name="CarForm"
               component={CarFormScreen}
               options={{ title: t.owner.addCar }}
+            />
+            <Stack.Screen
+              name="Payouts"
+              component={PayoutsScreen}
+              options={{ title: t.payouts.title }}
             />
           </>
         ) : (

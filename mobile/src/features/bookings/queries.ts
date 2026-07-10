@@ -5,7 +5,9 @@ import type {
   Booking,
   CreateBookingPayload,
   CreateIncidentPayload,
+  InspectionPhoto,
   Paginated,
+  UploadInspectionPhotoPayload,
 } from '@/api/types';
 import { queryKeys } from '@/lib/queryClient';
 
@@ -54,6 +56,27 @@ export function useAddIncident(id: string) {
     onSuccess: (booking) => {
       qc.setQueryData(queryKeys.booking(id), booking);
       qc.invalidateQueries({ queryKey: queryKeys.bookings });
+    },
+  });
+}
+
+// --- Inspeksiya rasmlari (M7.2) --------------------------------------------
+
+export function useInspectionPhotos(bookingId: string, enabled = true) {
+  return useQuery<InspectionPhoto[]>({
+    queryKey: queryKeys.inspectionPhotos(bookingId),
+    queryFn: () => bookingsApi.listInspectionPhotos(bookingId),
+    enabled: enabled && !!bookingId,
+  });
+}
+
+export function useUploadInspectionPhoto(bookingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UploadInspectionPhotoPayload) =>
+      bookingsApi.uploadInspectionPhoto(bookingId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.inspectionPhotos(bookingId) });
     },
   });
 }

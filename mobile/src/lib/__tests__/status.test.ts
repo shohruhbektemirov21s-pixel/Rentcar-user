@@ -1,4 +1,12 @@
-import type { BookingStatus, CarStatus, DepositStatus, DisputeStatus } from '@/api/types';
+import type {
+  BookingStatus,
+  CarStatus,
+  DepositStatus,
+  DisputeStatus,
+  DisputeType,
+  FuelPolicy,
+  PayoutStatus,
+} from '@/api/types';
 import {
   bookingActions,
   bookingStatusMeta,
@@ -6,8 +14,12 @@ import {
   carStatusMeta,
   depositStatusMeta,
   disputeStatusMeta,
+  disputeTypeLabels,
+  disputeTypes,
+  fuelPolicyLabels,
   isCarBookable,
   ownerEditableStatuses,
+  payoutStatusMeta,
 } from '@/lib/status';
 
 const BOOKING_STATUSES: BookingStatus[] = [
@@ -53,6 +65,30 @@ describe('status meta maps are exhaustive', () => {
   it('carStatusMeta covers every car status', () => {
     for (const s of CAR_STATUSES) {
       expect(carStatusMeta[s]?.label).toBeTruthy();
+    }
+  });
+
+  it('payoutStatusMeta: pending=warning, paid=success (M7.3)', () => {
+    const statuses: PayoutStatus[] = ['pending', 'paid'];
+    for (const s of statuses) {
+      expect(payoutStatusMeta[s]?.label).toBeTruthy();
+    }
+    expect(payoutStatusMeta.pending.tone).toBe('warning');
+    expect(payoutStatusMeta.paid.tone).toBe('success');
+  });
+
+  it('dispute type chiplar: 4 tur, deposit birinchi (default) (M7.4)', () => {
+    const expected: DisputeType[] = ['deposit', 'damage', 'service', 'other'];
+    expect(disputeTypes).toEqual(expected);
+    for (const type of expected) {
+      expect(disputeTypeLabels[type]).toBeTruthy();
+    }
+  });
+
+  it('fuelPolicyLabels covers both policies (M7.5)', () => {
+    const policies: FuelPolicy[] = ['full_to_full', 'same_level'];
+    for (const p of policies) {
+      expect(fuelPolicyLabels[p]).toBeTruthy();
     }
   });
 });

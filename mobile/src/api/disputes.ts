@@ -1,9 +1,16 @@
 import { api } from './client';
-import type { Dispute, Paginated } from './types';
+import type { Dispute, DisputeType, Paginated } from './types';
 
-/** Ijarachi zalog ushlanishiga e'tiroz bildiradi. */
-export async function openDispute(bookingId: string, reason: string): Promise<Dispute> {
-  const { data } = await api.post<Dispute>(`/bookings/${bookingId}/dispute`, { reason });
+/** Ijarachi zalog ushlanishiga e'tiroz bildiradi (M7: turi bilan). */
+export async function openDispute(
+  bookingId: string,
+  reason: string,
+  type: DisputeType = 'deposit',
+): Promise<Dispute> {
+  const { data } = await api.post<Dispute>(`/bookings/${bookingId}/dispute`, {
+    reason,
+    type,
+  });
   return data;
 }
 

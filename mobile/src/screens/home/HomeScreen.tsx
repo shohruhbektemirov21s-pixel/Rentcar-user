@@ -1,27 +1,35 @@
 import { useMemo, useState } from 'react';
 import {
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
 
 import type { Car, SearchCarsParams } from '@/api/types';
 import { CarCard } from '@/components/CarCard';
 import { EmptyState, ErrorView, Loading } from '@/components/StateViews';
 import { useCars } from '@/features/cars/queries';
 import { DEFAULT_SEARCH_RADIUS_KM } from '@/lib/config';
+import { formatSom } from '@/lib/format';
 import { useDebounced } from '@/lib/useDebounced';
 import { t } from '@/lib/i18n';
+import { carsWithCoords, initialMapRegion } from '@/lib/mapRegion';
+import { darkMapStyle } from '@/lib/mapStyle';
 import { palette, radius, spacing, typography } from '@/lib/theme';
 import { useLocation } from '@/lib/useLocation';
 import type { MainTabScreenProps } from '@/navigation/types';
 
+type ViewMode = 'list' | 'map';
+
 export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
   const { coords, status: locStatus } = useLocation();
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
   const debouncedSearch = useDebounced(search, 350);
 
   const params: SearchCarsParams = useMemo(
@@ -44,10 +52,23 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
     <CarCard car={item} onPress={() => navigation.navigate('CarDetail', { carId: item.id })} />
   );
 
+  const isMap = viewMode === 'map';
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>{t.home.title}</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.title}>{t.home.title}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isMap ? t.home.listView : t.home.mapView}
+            onPress={() => setViewMode(isMap ? 'list' : 'map')}
+            style={({ pressed }) => [styles.toggle, pressed && styles.togglePressed]}
+          >
+            <Text style={styles.toggleIcon}>{isMap ? '📃' : '🗺️'}</Text>
+            <Text style={styles.toggleLabel}>{isMap ? t.home.listView : t.home.mapView}</Text>
+          </Pressable>
+        </View>
         <View style={styles.searchWrap}>
           <Text style={styles.searchIcon}>🔍</Text>
           <TextInput
@@ -68,6 +89,28 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
         <Loading />
       ) : query.isError ? (
         <ErrorView error={query.error} onRetry={() => query.refetch()} />
+      ) : isMap ? (
+        // TODO(standalone): Android release build uchun app.json'ga
+        // `android.config.googleMaps.apiKey` kiritilishi kerak (kontrakt §M7.7).
+        // Expo Go'da kalit shart emas, shuning uchun hozircha qo'shilmagan.
+        <MapView
+          style={styles.map}
+          initialRegion={initialMapRegion(coords)}
+          customMapStyle={darkMapStyle}
+        >
+          {carsWithCoords(cars).map((car) => (
+            <Marker
+              key={car.id}
+              coordinate={{ latitude: car.latitude, longitude: car.longitude }}
+              onPress={() => navigation.navigate('CarDetail', { carId: car.id })}
+              tracksViewChanges={false}
+            >
+              <View style={styles.priceBadge}>
+                <Text style={styles.priceBadgeText}>{formatSom(car.price_per_day)}</Text>
+              </View>
+            </Marker>
+          ))}
+        </MapView>
       ) : (
         <FlatList
           data={cars}
@@ -92,7 +135,32 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.bg },
   header: { paddingTop: spacing.xxl + spacing.md, paddingHorizontal: spacing.lg, gap: spacing.md },
-  title: { ...typography.h2, color: palette.text },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { ...typography.h2, color: palette.text, flexShrink: 1 },
+  toggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: palette.surface,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: palette.border,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+  },
+  togglePressed: { opacity: 0.85 },
+  toggleIcon: { fontSize: 15 },
+  toggleLabel: { ...typography.caption, color: palette.text },
+  map: { flex: 1, marginTop: spacing.md },
+  priceBadge: {
+    backgroundColor: palette.surface,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: palette.border,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+  },
+  priceBadgeText: { ...typography.tiny, color: palette.text },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',

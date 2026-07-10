@@ -39,6 +39,8 @@ export interface CarOwner {
   phone: string;
 }
 
+export type FuelPolicy = 'full_to_full' | 'same_level';
+
 export interface Car {
   id: string;
   owner: CarOwner;
@@ -56,6 +58,13 @@ export interface Car {
   status: CarStatus;
   photos: CarPhoto[];
   distance_m: number | null;
+  /** Renterlar sharhlari o'rtachasi, 1 kasr ("4.7"); sharh bo'lmasa null (M7). */
+  rating_avg: string | null;
+  rating_count: number;
+  /** Kunlik km limiti; null = cheksiz (M7). */
+  km_limit_per_day: number | null;
+  fuel_policy: FuelPolicy;
+  tech_passport_no: string;
   created_at: string;
 }
 
@@ -142,7 +151,7 @@ export type ChatSocketEvent =
   | { type: 'message'; message: ChatMessage }
   | { type: 'read'; by: string };
 
-// --- Dispute (M5) ---------------------------------------------------------
+// --- Dispute (M5 + M7 type/photo) ------------------------------------------
 
 export type DisputeStatus =
   | 'pending'
@@ -150,14 +159,64 @@ export type DisputeStatus =
   | 'resolved_capture'
   | 'rejected';
 
+export type DisputeType = 'deposit' | 'damage' | 'service' | 'other';
+
 export interface Dispute {
   id: string;
   booking: string;
   opened_by: string;
   reason: string;
+  type: DisputeType;
+  image_url: string | null;
   status: DisputeStatus;
   resolution: string;
   resolved_at: string | null;
+  created_at: string;
+}
+
+// --- Review (M7.1) ----------------------------------------------------------
+
+export interface ReviewAuthor {
+  id: string;
+  full_name: string;
+}
+
+export interface Review {
+  id: string;
+  booking: string;
+  author: ReviewAuthor;
+  rating: number;
+  text: string;
+  created_at: string;
+}
+
+// --- InspectionPhoto (M7.2) --------------------------------------------------
+
+export type InspectionPhase = 'pre' | 'post';
+
+export interface InspectionPhoto {
+  id: string;
+  phase: InspectionPhase;
+  /** 1–6: old, orqa, chap, o'ng, salon, odometr. */
+  slot: number;
+  image_url: string;
+  odometer_km: number | null;
+  uploaded_by: string;
+  created_at: string;
+}
+
+// --- Payout (M7.3) -----------------------------------------------------------
+
+export type PayoutStatus = 'pending' | 'paid';
+
+export interface Payout {
+  id: string;
+  booking: string;
+  gross_amount: string;
+  commission_amount: string;
+  net_amount: string;
+  status: PayoutStatus;
+  paid_at: string | null;
   created_at: string;
 }
 
@@ -208,6 +267,9 @@ export interface CreateCarPayload {
   lng: number;
   address?: string;
   description?: string;
+  km_limit_per_day?: number | null;
+  fuel_policy?: FuelPolicy;
+  tech_passport_no?: string;
 }
 
 export type UpdateCarPayload = Partial<CreateCarPayload> & { status?: CarStatus };
@@ -222,4 +284,23 @@ export interface CreateIncidentPayload {
   type: 'damage' | 'fine';
   amount: string;
   description?: string;
+}
+
+export interface CreateReviewPayload {
+  rating: number;
+  text?: string;
+}
+
+/** RN FormData fayl obyekti: {uri, name, type}. */
+export interface UploadFile {
+  uri: string;
+  name: string;
+  type: string;
+}
+
+export interface UploadInspectionPhotoPayload {
+  phase: InspectionPhase;
+  slot: number;
+  image: UploadFile;
+  odometer_km?: number | null;
 }

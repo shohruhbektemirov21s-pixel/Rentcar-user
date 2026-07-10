@@ -8,13 +8,16 @@ import {
   View,
 } from 'react-native';
 
+import type { Review } from '@/api/types';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
-import { ErrorView, Loading } from '@/components/StateViews';
+import { EmptyState, ErrorView, Loading } from '@/components/StateViews';
 import { useCar } from '@/features/cars/queries';
-import { formatPhone, formatSom } from '@/lib/format';
+import { useCarReviews } from '@/features/reviews/queries';
+import { formatDate, formatPhone, formatSom } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { isCarBookable } from '@/lib/status';
+import { formatRatingBadge, formatStars } from '@/lib/rating';
+import { fuelPolicyLabels, isCarBookable } from '@/lib/status';
 import { palette, radius, spacing, typography } from '@/lib/theme';
 import type { RootStackScreenProps } from '@/navigation/types';
 import { useAuthStore } from '@/store/authStore';
@@ -25,6 +28,7 @@ const PLACEHOLDER = 'https://placehold.co/800x500/141C2B/64748B?text=RentCar';
 export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'CarDetail'>) {
   const { carId } = route.params;
   const query = useCar(carId);
+  const reviewsQuery = useCarReviews(carId);
   const canRent = useAuthStore((s) => s.user?.can_rent ?? false);
 
   if (query.isLoading) return <Loading />;
@@ -35,6 +39,8 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
   const car = query.data;
   const photos = car.photos.length ? car.photos.map((p) => p.image) : [PLACEHOLDER];
   const bookable = isCarBookable(car.status);
+  const ratingBadge = formatRatingBadge(car.rating_avg, car.rating_count);
+  const reviews = reviewsQuery.data?.results ?? [];
 
   const onBook = () => {
     if (!canRent) {
@@ -66,6 +72,8 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
             <Text style={styles.year}>{car.year}</Text>
           </View>
 
+          {ratingBadge ? <Text style={styles.rating}>{ratingBadge}</Text> : null}
+
           {!bookable ? <Badge label={t.car.unavailable} tone="danger" /> : null}
 
           <Text style={styles.price}>
@@ -75,6 +83,15 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
 
           <View style={styles.card}>
             <Row label={t.car.deposit} value={formatSom(car.effective_deposit)} />
+            <Row
+              label={t.car.kmLimit}
+              value={
+                car.km_limit_per_day != null
+                  ? `${car.km_limit_per_day} ${t.common.km}`
+                  : t.car.kmUnlimited
+              }
+            />
+            <Row label={t.car.fuelPolicy} value={fuelPolicyLabels[car.fuel_policy]} />
             <Row label={t.car.plate} value={car.plate_number} />
             <Row label={t.car.year} value={String(car.year)} />
             {car.address ? <Row label="Manzil" value={car.address} /> : null}
@@ -96,6 +113,20 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
             >
               {formatPhone(car.owner.phone)}
             </Text>
+          </View>
+
+          {/* Sharhlar (M7.1) — birinchi sahifa */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{t.car.reviews}</Text>
+            {reviewsQuery.isLoading ? (
+              <Text style={styles.description}>{t.common.loading}</Text>
+            ) : reviews.length === 0 ? (
+              <View style={styles.reviewsEmpty}>
+                <EmptyState title={t.car.reviewsEmpty} />
+              </View>
+            ) : (
+              reviews.map((review) => <ReviewItem key={review.id} review={review} />)
+            )}
           </View>
         </View>
       </ScrollView>
@@ -121,6 +152,21 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+function ReviewItem({ review }: { review: Review }) {
+  return (
+    <View style={styles.reviewCard}>
+      <View style={styles.reviewHeader}>
+        <Text style={styles.reviewStars}>{formatStars(review.rating)}</Text>
+        <Text style={styles.reviewDate}>{formatDate(review.created_at)}</Text>
+      </View>
+      {review.author.full_name ? (
+        <Text style={styles.reviewAuthor}>{review.author.full_name}</Text>
+      ) : null}
+      {review.text ? <Text style={styles.reviewText}>{review.text}</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.bg },
   scroll: { paddingBottom: spacing.xxl },
@@ -130,6 +176,7 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   title: { ...typography.h1, color: palette.text, flex: 1 },
   year: { ...typography.body, color: palette.textMuted },
+  rating: { ...typography.bodyBold, color: palette.warning, marginTop: -spacing.xs },
   price: { ...typography.h2, color: palette.primary },
   perDay: { ...typography.body, color: palette.textMuted },
   card: {
@@ -148,6 +195,22 @@ const styles = StyleSheet.create({
   description: { ...typography.body, color: palette.textMuted, lineHeight: 22 },
   ownerName: { ...typography.bodyBold, color: palette.text },
   ownerPhone: { ...typography.body, color: palette.primary },
+  // EmptyState flex:1 — ScrollView ichida balandlik berish uchun o'ram.
+  reviewsEmpty: { minHeight: 120 },
+  reviewCard: {
+    backgroundColor: palette.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: palette.border,
+    padding: spacing.md,
+    gap: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  reviewHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewStars: { ...typography.bodyBold, color: palette.warning },
+  reviewDate: { ...typography.caption, color: palette.textFaint },
+  reviewAuthor: { ...typography.caption, color: palette.textMuted },
+  reviewText: { ...typography.body, color: palette.text, lineHeight: 20 },
   footer: {
     padding: spacing.lg,
     borderTopWidth: 1,
