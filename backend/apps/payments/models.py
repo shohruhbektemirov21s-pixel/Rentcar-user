@@ -4,6 +4,7 @@ Zalog (deposit) hayotiy davri README §6.1 ning yuragi:
     HELD → (CAPTURED | RELEASED)
 Har bir provayder chaqiruvi PaymentEvent sifatida audit'ga yoziladi.
 """
+from django.conf import settings
 from django.db import models
 
 from apps.common.models import BaseModel
@@ -70,6 +71,52 @@ class EventStatus(models.TextChoices):
     PENDING = "pending", "Kutilmoqda"
     CONFIRMED = "confirmed", "Tasdiqlangan"
     FAILED = "failed", "Xato"
+
+
+class PayoutStatus(models.TextChoices):
+    PENDING = "pending", "Kutilmoqda"
+    PAID = "paid", "To'langan"
+
+
+class Payout(BaseModel):
+    """Owner'ga to'lanadigan summa — ICHKI hisob-kitob yozuvi (M7.3).
+
+    Ijara COMPLETED bo'lganda avtomatik yaratiladi (OneToOne — idempotent).
+    Haqiqiy bank o'tkazmasi shartnomadan keyin; provider chaqiruvi ATAYLAB yo'q,
+    admin qo'lda `mark-paid` qiladi.
+    """
+
+    booking = models.OneToOneField(
+        "bookings.Booking", on_delete=models.CASCADE, related_name="payout"
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="payouts"
+    )
+
+    gross_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    commission_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    net_amount = models.DecimalField(max_digits=10, decimal_places=2)
+
+    status = models.CharField(
+        max_length=16, choices=PayoutStatus.choices, default=PayoutStatus.PENDING, db_index=True
+    )
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payouts_marked",
+    )
+
+    class Meta:
+        verbose_name = "Payout"
+        verbose_name_plural = "Payoutlar"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["owner", "status"])]
+
+    def __str__(self) -> str:
+        return f"Payout(booking={self.booking_id}, {self.net_amount}, {self.status})"
 
 
 class PaymentEvent(BaseModel):

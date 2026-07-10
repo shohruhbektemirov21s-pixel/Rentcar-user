@@ -89,3 +89,71 @@ class TestCarCrud:
         )
         assert resp.status_code == 201
         assert car.photos.count() == 1
+
+    def test_m7_fields_create_and_dto(self, auth_client):
+        """M7.5 — km_limit / fuel_policy / tech_passport_no yoziladi va o'qiladi."""
+        payload = {
+            "brand": "Kia", "model": "Sonet", "year": 2024, "plate_number": "01A778AA",
+            "price_per_day": "150.00", "lat": CENTER["lat"], "lng": CENTER["lng"],
+            "km_limit_per_day": 200, "fuel_policy": "same_level",
+            "tech_passport_no": "AAF1234567",
+        }
+        resp = auth_client.post(reverse("cars:car-list"), payload)
+        assert resp.status_code == 201
+        assert resp.data["km_limit_per_day"] == 200
+        assert resp.data["fuel_policy"] == "same_level"
+        assert resp.data["tech_passport_no"] == "AAF1234567"
+
+    def test_m7_fields_defaults(self, auth_client):
+        car = CarFactory()
+        resp = auth_client.get(reverse("cars:car-detail", args=[car.id]))
+        assert resp.data["km_limit_per_day"] is None  # null = cheksiz
+        assert resp.data["fuel_policy"] == "full_to_full"
+        assert resp.data["tech_passport_no"] == ""
+
+
+class TestBlockedDatesApi:
+    """M7.5 — band sanalar owner CRUD; begona → 404."""
+
+    def _url(self, car):
+        return f"/api/cars/{car.id}/blocked-dates"
+
+    def test_owner_crud(self, auth_client):
+        car = CarFactory(owner=auth_client.user)
+        resp = auth_client.post(
+            self._url(car),
+            {"start_date": "2026-08-01", "end_date": "2026-08-05", "reason": "Ta'mir"},
+        )
+        assert resp.status_code == 201
+        bd_id = resp.data["id"]
+
+        listed = auth_client.get(self._url(car))
+        assert listed.status_code == 200
+        assert len(listed.data) == 1
+        assert listed.data[0]["reason"] == "Ta'mir"
+
+        deleted = auth_client.delete(f"{self._url(car)}/{bd_id}")
+        assert deleted.status_code == 204
+        assert auth_client.get(self._url(car)).data == []
+
+    def test_invalid_range_400(self, auth_client):
+        car = CarFactory(owner=auth_client.user)
+        resp = auth_client.post(
+            self._url(car), {"start_date": "2026-08-05", "end_date": "2026-08-01"}
+        )
+        assert resp.status_code == 400
+
+    def test_stranger_404(self, auth_client):
+        car = CarFactory()  # boshqa owner
+        assert auth_client.get(self._url(car)).status_code == 404
+        resp = auth_client.post(
+            self._url(car), {"start_date": "2026-08-01", "end_date": "2026-08-02"}
+        )
+        assert resp.status_code == 404
+
+    def test_delete_unknown_404(self, auth_client):
+        car = CarFactory(owner=auth_client.user)
+        resp = auth_client.delete(
+            f"{self._url(car)}/00000000-0000-0000-0000-000000000000"
+        )
+        assert resp.status_code == 404

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Payment, PaymentEvent
+from .models import Payment, PaymentEvent, Payout
 
 
 class PaymentEventInline(admin.TabularInline):
@@ -18,6 +18,17 @@ class PaymentAdmin(admin.ModelAdmin):
     list_filter = ("provider", "deposit_status", "rent_status")
     readonly_fields = ("hold_txn_id", "capture_txn_id")
     inlines = [PaymentEventInline]
+
+
+@admin.register(Payout)
+class PayoutAdmin(admin.ModelAdmin):
+    """Owner payoutlari (M7.3) — admin `mark-paid`ni API yoki shu yerdan kuzatadi."""
+
+    list_display = ("booking", "owner", "gross_amount", "net_amount", "status", "paid_at")
+    list_filter = ("status",)
+    search_fields = ("booking__id", "owner__phone")
+    autocomplete_fields = ("booking", "owner", "paid_by")
+    readonly_fields = ("gross_amount", "commission_amount", "net_amount", "created_at")
 
 
 @admin.register(PaymentEvent)

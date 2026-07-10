@@ -100,7 +100,24 @@ def create_message(*, room: ChatRoom, sender, text: str = "", image=None) -> Mes
     message = Message.objects.create(room=room, sender=sender, text=text, image=image)
     # Xona ro'yxatida "so'nggi faollik" bo'yicha saralash uchun updated_at yangilanadi.
     ChatRoom.objects.filter(pk=room.pk).update(updated_at=message.created_at)
+    _notify_peer(room=room, sender=sender, message=message)
     return message
+
+
+def _notify_peer(*, room: ChatRoom, sender, message: Message) -> None:
+    """Xabar oluvchi ishtirokchiga push yuboradi (REST va WS uchun bir joyda)."""
+    from apps.notifications.services import notify_user
+
+    peer_id = next((pid for pid in room.participant_ids() if pid != sender.id), None)
+    if peer_id is None:
+        return
+    preview = message.text or "📷 Rasm"
+    notify_user(
+        peer_id,
+        title=getattr(sender, "full_name", "") or "Yangi xabar",
+        body=preview[:140],
+        data={"type": "chat", "room": str(room.id)},
+    )
 
 
 @transaction.atomic

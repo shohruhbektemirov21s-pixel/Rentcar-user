@@ -264,3 +264,53 @@ class TestDisputeApi:
         _auth(api_client, stranger)
         resp = api_client.get(f"/api/disputes/{dispute.id}")
         assert resp.status_code == 404  # scope tashqarisi → topilmadi
+
+
+# --- M7.4: type + image ---------------------------------------------------------
+class TestDisputeTypeAndImage:
+    def _image(self):
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (10, 10), "green").save(buf, "JPEG")
+        buf.seek(0)
+        buf.name = "proof.jpg"
+        return buf
+
+    def test_default_type_is_deposit(self, booking_captured, renter):
+        dispute = services.open_dispute(
+            booking=booking_captured, user=renter, reason="eski oqim"
+        )
+        assert dispute.type == "deposit"
+        assert not dispute.image
+
+    def test_open_with_type_via_api(self, api_client, booking_captured, renter):
+        _auth(api_client, renter)
+        resp = api_client.post(
+            f"/api/bookings/{booking_captured.id}/dispute",
+            {"reason": "Shikast biz emas", "type": "damage"},
+        )
+        assert resp.status_code == 201
+        assert resp.data["type"] == "damage"
+        assert resp.data["image_url"] is None
+
+    def test_open_with_image_multipart(self, api_client, booking_captured, renter):
+        _auth(api_client, renter)
+        resp = api_client.post(
+            f"/api/bookings/{booking_captured.id}/dispute",
+            {"reason": "Dalil bilan", "type": "other", "image": self._image()},
+            format="multipart",
+        )
+        assert resp.status_code == 201
+        assert resp.data["type"] == "other"
+        assert resp.data["image_url"]
+
+    def test_invalid_type_rejected(self, api_client, booking_captured, renter):
+        _auth(api_client, renter)
+        resp = api_client.post(
+            f"/api/bookings/{booking_captured.id}/dispute",
+            {"reason": "x", "type": "boshqa-tur"},
+        )
+        assert resp.status_code == 400

@@ -23,9 +23,19 @@ Uch xavfsizlik qatlami (backend auditi A1–A2):
 """
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
-from .models import DepositStatus, EventStatus, Payment, PaymentEvent, RentStatus
+from .models import (
+    DepositStatus,
+    EventStatus,
+    Payment,
+    PaymentEvent,
+    Payout,
+    PayoutStatus,
+    RentStatus,
+)
 from .providers import ChargeResult, PaymentError, get_payment_provider
 
 
@@ -224,3 +234,40 @@ def charge_rent(payment: Payment) -> Payment:
         payment.save(update_fields=["rent_status", "updated_at"])
         _confirm(event, result)
     return payment
+
+
+# --- Payout (M7.3) — owner'ga pul oqimi, ichki hisob-kitob ------------------
+
+
+def create_payout_for_booking(booking) -> Payout:
+    """COMPLETED booking uchun payout yozuvi. Idempotent (OneToOne + get_or_create).
+
+    gross = booking.total_price (ijara summasi, zalog EMAS);
+    commission = gross * PLATFORM_COMMISSION_RATE; net = gross - commission.
+    Faqat DB yozuvi — tashqi chaqiruv yo'q, ochiq tranzaksiya ichida xavfsiz.
+    """
+    gross = booking.total_price
+    commission = (gross * settings.PLATFORM_COMMISSION_RATE).quantize(Decimal("0.01"))
+    payout, _ = Payout.objects.get_or_create(
+        booking=booking,
+        defaults={
+            "owner_id": booking.car.owner_id,
+            "gross_amount": gross,
+            "commission_amount": commission,
+            "net_amount": gross - commission,
+        },
+    )
+    return payout
+
+
+def mark_payout_paid(payout: Payout, *, admin) -> Payout:
+    """Admin payout'ni to'landi deb belgilaydi. Takror chaqiruv — idempotent."""
+    with transaction.atomic():
+        payout = Payout.objects.select_for_update().get(pk=payout.pk)
+        if payout.status == PayoutStatus.PAID:
+            return payout  # allaqachon to'langan (o'zgarishsiz)
+        payout.status = PayoutStatus.PAID
+        payout.paid_at = timezone.now()
+        payout.paid_by = admin
+        payout.save(update_fields=["status", "paid_at", "paid_by", "updated_at"])
+    return payout

@@ -119,3 +119,121 @@ class TestReconciliation:
         reconcile_pending_payments.delay()
         payment.refresh_from_db()
         assert payment.rent_status == RentStatus.PENDING  # o'zgarmadi
+
+
+# --- Payout (M7.3) ------------------------------------------------------------
+def _complete_flow(payment):
+    """Ijarani to'liq yakunlaydi (confirm → start → return) va booking qaytaradi."""
+    booking = payment.booking
+    owner = booking.car.owner
+    booking_services.confirm_booking(booking, by_user=owner)
+    booking_services.start_booking(booking, by_user=owner)
+    booking_services.return_booking(booking, by_user=owner)
+    booking.refresh_from_db()
+    return booking
+
+
+class TestPayoutCreation:
+    def test_created_on_return_with_commission(self, payment, settings):
+        settings.PLATFORM_COMMISSION_RATE = Decimal("0.15")
+        booking = _complete_flow(payment)
+
+        payout = booking.payout
+        # total_price = 2 kun * 100.00 = 200.00
+        assert payout.gross_amount == Decimal("200.00")
+        assert payout.commission_amount == Decimal("30.00")  # 200 * 0.15
+        assert payout.net_amount == Decimal("170.00")
+        assert payout.owner_id == booking.car.owner_id
+        assert payout.status == "pending"
+        assert payout.paid_at is None
+
+    def test_idempotent_single_payout(self, payment):
+        from apps.payments.models import Payout
+        from apps.payments.services import create_payout_for_booking
+
+        booking = _complete_flow(payment)
+        create_payout_for_booking(booking)  # takror chaqiruv — yangi yozuv yo'q
+        assert Payout.objects.filter(booking=booking).count() == 1
+
+    def test_commission_rounding(self, settings):
+        from apps.payments.services import create_payout_for_booking
+
+        settings.PLATFORM_COMMISSION_RATE = Decimal("0.15")
+        renter = UserFactory(is_verified=True)
+        car = CarFactory(price_per_day=Decimal("33.33"), deposit_amount=Decimal("10.00"))
+        booking = booking_services.create_booking(
+            renter=renter, car=car, start_date=TODAY, end_date=TODAY
+        )
+        payout = create_payout_for_booking(booking)
+        # 33.33 * 0.15 = 4.9995 → 5.00 (kvantlash 0.01)
+        assert payout.commission_amount == Decimal("5.00")
+        assert payout.net_amount == Decimal("28.33")
+
+
+class TestPayoutApi:
+    @staticmethod
+    def _auth(client, user):
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(user).access_token}"
+        )
+        return client
+
+    @pytest.fixture
+    def payout(self, payment):
+        booking = _complete_flow(payment)
+        return booking.payout
+
+    @pytest.fixture
+    def admin(self):
+        from apps.accounts.models import Role
+
+        return UserFactory(role=Role.ADMIN, is_staff=True)
+
+    def test_owner_sees_only_own(self, api_client, payout):
+        # Boshqa owner'ning payout'i.
+        other_renter = UserFactory(is_verified=True)
+        other_car = CarFactory(price_per_day=Decimal("70.00"), deposit_amount=Decimal("10.00"))
+        other_booking = booking_services.create_booking(
+            renter=other_renter, car=other_car, start_date=TODAY, end_date=TODAY
+        )
+        _complete_flow(other_booking.payment)
+
+        self._auth(api_client, payout.owner)
+        resp = api_client.get("/api/payouts")
+        assert resp.status_code == 200
+        assert resp.data["count"] == 1
+        row = resp.data["results"][0]
+        assert row["id"] == str(payout.id)
+        # Pul — string (DRF DecimalField).
+        assert row["net_amount"] == "170.00"
+
+    def test_admin_sees_all(self, api_client, payout, admin):
+        self._auth(api_client, admin)
+        resp = api_client.get("/api/payouts")
+        assert resp.status_code == 200
+        assert resp.data["count"] >= 1
+
+    def test_mark_paid_admin_only(self, api_client, payout, admin):
+        self._auth(api_client, payout.owner)  # owner — admin emas
+        resp = api_client.post(f"/api/payouts/{payout.id}/mark-paid")
+        assert resp.status_code == 403
+        payout.refresh_from_db()
+        assert payout.status == "pending"
+
+        self._auth(api_client, admin)
+        resp = api_client.post(f"/api/payouts/{payout.id}/mark-paid")
+        assert resp.status_code == 200
+        assert resp.data["status"] == "paid"
+        payout.refresh_from_db()
+        assert payout.paid_by_id == admin.id
+        assert payout.paid_at is not None
+
+    def test_mark_paid_idempotent(self, api_client, payout, admin):
+        self._auth(api_client, admin)
+        first = api_client.post(f"/api/payouts/{payout.id}/mark-paid")
+        paid_at = first.data["paid_at"]
+        second = api_client.post(f"/api/payouts/{payout.id}/mark-paid")
+        assert second.status_code == 200
+        assert second.data["paid_at"] == paid_at  # o'zgarishsiz

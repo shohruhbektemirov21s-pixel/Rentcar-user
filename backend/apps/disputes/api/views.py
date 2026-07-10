@@ -24,9 +24,12 @@ class OpenDisputeView(APIView):
         serializer = DisputeCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         dispute = services.open_dispute(
-            booking=booking, user=request.user, reason=serializer.validated_data["reason"]
+            booking=booking, user=request.user, **serializer.validated_data
         )
-        return Response(DisputeSerializer(dispute).data, status=status.HTTP_201_CREATED)
+        return Response(
+            DisputeSerializer(dispute, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
     def _get_booking(self, request, booking_id) -> Booking:
         try:

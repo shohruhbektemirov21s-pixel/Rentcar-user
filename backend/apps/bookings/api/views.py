@@ -2,6 +2,7 @@ from django.db.models import Q
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from apps.bookings import services
@@ -11,6 +12,8 @@ from .serializers import (
     BookingCreateSerializer,
     BookingSerializer,
     IncidentCreateSerializer,
+    InspectionPhotoCreateSerializer,
+    InspectionPhotoSerializer,
 )
 
 
@@ -69,6 +72,32 @@ class BookingViewSet(
         services.add_incident(booking, by_user=request.user, **serializer.validated_data)
         booking.refresh_from_db()
         return Response(BookingSerializer(booking).data)
+
+    # --- Ko'rik rasmlari (M7.2) ----------------------------------------------
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        url_path="inspection-photos",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def inspection_photos(self, request, pk=None):
+        booking = self.get_object()  # ishtirokchi bo'lmasa → 404 (scope)
+        if request.method == "GET":
+            photos = booking.inspection_photos.all()[:12]  # 2 faza × 6 slot
+            serializer = InspectionPhotoSerializer(
+                photos, many=True, context={"request": request}
+            )
+            return Response(serializer.data)
+
+        serializer = InspectionPhotoCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        photo, created = services.add_inspection_photo(
+            booking, by_user=request.user, **serializer.validated_data
+        )
+        return Response(
+            InspectionPhotoSerializer(photo, context={"request": request}).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     def _transition(self, service_fn):
         booking = self.get_object()

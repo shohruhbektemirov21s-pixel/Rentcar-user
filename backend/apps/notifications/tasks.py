@@ -8,6 +8,7 @@ bo'lgani uchun task inline ishlaydi (soxta provayder outbox'ga yozadi).
 """
 from celery import shared_task
 
+from .push import PushError, PushMessage, PushTokenInvalid, get_push_provider
 from .sms import SmsMessage, get_sms_provider
 from .sms.base import SmsError
 
@@ -24,4 +25,31 @@ def send_sms(self, phone: str, text: str) -> str:
     try:
         return get_sms_provider().send(SmsMessage(phone=phone, text=text))
     except SmsError as exc:
+        raise self.retry(exc=exc) from exc
+
+
+@shared_task(
+    bind=True,
+    max_retries=3,
+    default_retry_delay=10,
+    retry_backoff=True,
+    acks_late=True,
+)
+def send_push(self, token: str, title: str, body: str, data: dict | None = None) -> str:
+    """Bitta qurilmaga push yuboradi.
+
+    Token yaroqsiz bo'lsa (`DeviceNotRegistered`) — retry qilmaymiz, tokenni
+    o'chiramiz (keyingi safar unga urinmaslik uchun). Vaqtinchalik xatoda —
+    eksponensial backoff bilan qayta uriladi.
+    """
+    from .services import deactivate_token
+
+    try:
+        return get_push_provider().send(
+            PushMessage(token=token, title=title, body=body, data=data or {})
+        )
+    except PushTokenInvalid:
+        deactivate_token(token=token)
+        return "device-not-registered"
+    except PushError as exc:
         raise self.retry(exc=exc) from exc

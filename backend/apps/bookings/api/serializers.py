@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.bookings.models import Booking
+from apps.bookings.models import Booking, InspectionPhase, InspectionPhoto
 from apps.cars.models import Car
 
 
@@ -53,3 +53,26 @@ class IncidentCreateSerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=["damage", "fine"])
     amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
     description = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class InspectionPhotoSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InspectionPhoto
+        fields = ("id", "phase", "slot", "image_url", "odometer_km", "uploaded_by", "created_at")
+        read_only_fields = fields
+
+    def get_image_url(self, obj: InspectionPhoto) -> str | None:
+        if not obj.image:
+            return None
+        request = self.context.get("request")
+        url = obj.image.url
+        return request.build_absolute_uri(url) if request else url
+
+
+class InspectionPhotoCreateSerializer(serializers.Serializer):
+    phase = serializers.ChoiceField(choices=InspectionPhase.choices)
+    slot = serializers.IntegerField(min_value=1, max_value=6)
+    image = serializers.ImageField()
+    odometer_km = serializers.IntegerField(required=False, allow_null=True, min_value=0)

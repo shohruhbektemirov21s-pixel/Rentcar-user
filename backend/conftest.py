@@ -9,10 +9,12 @@ from apps.accounts.factories import UserFactory
 def _reset_fakes():
     """Har testdan oldin soxta provayderlarning global holatini tozalaydi."""
     from apps.kyc.providers.fake import FakeKycProvider
+    from apps.notifications.push.fake import FakePushProvider
     from apps.notifications.sms.fake import FakeSmsProvider
     from apps.payments.providers.fake import FakePaymentProvider
 
     FakeSmsProvider.outbox.clear()
+    FakePushProvider.outbox.clear()
     FakeKycProvider.next_result = None
     FakePaymentProvider.fail_next = False
     FakePaymentProvider.calls.clear()

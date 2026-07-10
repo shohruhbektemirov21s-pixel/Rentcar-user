@@ -1,7 +1,7 @@
 from django.contrib.gis.geos import Point
 from rest_framework import serializers
 
-from apps.cars.models import Car, CarPhoto
+from apps.cars.models import Car, CarBlockedDate, CarPhoto
 
 
 class CarPhotoSerializer(serializers.ModelSerializer):
@@ -30,6 +30,9 @@ class CarSerializer(serializers.ModelSerializer):
         max_digits=10, decimal_places=2, read_only=True
     )
     distance_m = serializers.SerializerMethodField()
+    # M7.1 — selectors.with_rating annotatsiyasidan (N+1'siz).
+    rating_avg = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Car
@@ -43,6 +46,9 @@ class CarSerializer(serializers.ModelSerializer):
             "price_per_day",
             "deposit_amount",
             "effective_deposit",
+            "km_limit_per_day",
+            "fuel_policy",
+            "tech_passport_no",
             "lat",
             "lng",
             "latitude",
@@ -52,6 +58,8 @@ class CarSerializer(serializers.ModelSerializer):
             "status",
             "photos",
             "distance_m",
+            "rating_avg",
+            "rating_count",
             "created_at",
         )
         read_only_fields = ("id", "owner", "created_at")
@@ -66,6 +74,13 @@ class CarSerializer(serializers.ModelSerializer):
         distance = getattr(obj, "distance", None)
         return round(distance.m, 1) if distance is not None else None
 
+    def get_rating_avg(self, obj: Car) -> str | None:
+        avg = getattr(obj, "rating_avg", None)
+        return f"{avg:.1f}" if avg is not None else None
+
+    def get_rating_count(self, obj: Car) -> int:
+        return getattr(obj, "rating_count", 0) or 0
+
     def validate(self, attrs):
         lat = attrs.pop("lat", None)
         lng = attrs.pop("lng", None)
@@ -73,4 +88,19 @@ class CarSerializer(serializers.ModelSerializer):
             attrs["location"] = Point(lng, lat, srid=4326)
         elif self.instance is None:
             raise serializers.ValidationError("lat va lng majburiy.")
+        return attrs
+
+
+class CarBlockedDateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CarBlockedDate
+        fields = ("id", "start_date", "end_date", "reason", "created_at")
+        read_only_fields = ("id", "created_at")
+        extra_kwargs = {"reason": {"required": False, "default": ""}}
+
+    def validate(self, attrs):
+        if attrs["end_date"] < attrs["start_date"]:
+            raise serializers.ValidationError(
+                "Tugash sanasi boshlanishdan oldin bo'lolmaydi."
+            )
         return attrs

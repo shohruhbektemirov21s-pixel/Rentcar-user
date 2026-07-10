@@ -16,6 +16,17 @@ class DisputeStatus(models.TextChoices):
     REJECTED = "rejected", "Rad etildi"
 
 
+class DisputeType(models.TextChoices):
+    DEPOSIT = "deposit", "Zalog"
+    DAMAGE = "damage", "Zarar"
+    SERVICE = "service", "Xizmat"
+    OTHER = "other", "Boshqa"
+
+
+def dispute_image_path(instance: "Dispute", filename: str) -> str:
+    return f"disputes/{instance.booking_id}/{filename}"
+
+
 class Dispute(BaseModel):
     booking = models.ForeignKey(
         "bookings.Booking", on_delete=models.CASCADE, related_name="disputes"
@@ -24,6 +35,13 @@ class Dispute(BaseModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="disputes_opened"
     )
     reason = models.TextField("Sabab")
+    # M7.4 — nizo turi va ixtiyoriy dalil-rasm.
+    type = models.CharField(
+        "Turi", max_length=16, choices=DisputeType.choices, default=DisputeType.DEPOSIT
+    )
+    image = models.ImageField(
+        "Dalil", null=True, blank=True, upload_to=dispute_image_path
+    )
     status = models.CharField(
         max_length=20,
         choices=DisputeStatus.choices,

@@ -56,6 +56,7 @@ LOCAL_APPS = [
     "apps.incidents",
     "apps.chat",  # M4 — real-time chat (Channels)
     "apps.disputes",  # M5 — zalog nizolari
+    "apps.reviews",  # M7 — ikki tomonlama reyting
 ]
 
 # `daphne` ASGI serverini runserver'ga ulash uchun ro'yxat boshida turishi shart.
@@ -159,6 +160,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.payments.tasks.reconcile_pending_payments",
         "schedule": env.int("PAYMENT_RECONCILE_INTERVAL", default=300),  # har 5 daqiqa
     },
+    # M7.6 — owner tasdiqlamagan eski PENDING ijaralarni avtomatik bekor qilish.
+    "auto-cancel-stale-bookings": {
+        "task": "apps.bookings.tasks.auto_cancel_stale_bookings",
+        "schedule": env.int("BOOKING_AUTO_CANCEL_INTERVAL", default=3600),  # har soat
+    },
 }
 
 CHANNEL_LAYERS = {
@@ -182,6 +188,11 @@ KYC_BACKEND = env("KYC_BACKEND", default="apps.kyc.providers.fake.FakeKycProvide
 PAYMENT_BACKEND = env(
     "PAYMENT_BACKEND", default="apps.payments.providers.fake.FakePaymentProvider"
 )
+PUSH_BACKEND = env(
+    "PUSH_BACKEND", default="apps.notifications.push.fake.FakePushProvider"
+)
+# Expo push xizmati ("enhanced security" yoqilgan bo'lsa) Bearer token talab qiladi.
+EXPO_ACCESS_TOKEN = env("EXPO_ACCESS_TOKEN", default="")
 
 # --- Biznes qoidalari -----------------------------------------------------
 # Zalog owner tomonidan qo'lda kiritilmasa, kunlik narxning shu ulushidan
@@ -189,6 +200,12 @@ PAYMENT_BACKEND = env(
 from decimal import Decimal  # noqa: E402
 
 DEPOSIT_DEFAULT_RATE = Decimal(env("DEPOSIT_DEFAULT_RATE", default="0.30"))
+
+# Platforma komissiyasi — owner payout'idan ushlanadigan ulush (M7.3).
+PLATFORM_COMMISSION_RATE = Decimal(env("PLATFORM_COMMISSION_RATE", default="0.15"))
+
+# PENDING ijara shu soatdan keyin ham tasdiqlanmasa avtomatik bekor bo'ladi (M7.6).
+BOOKING_AUTO_CANCEL_HOURS = env.int("BOOKING_AUTO_CANCEL_HOURS", default=24)
 
 # OTP (SMS kod) — telefon RAQAMI bo'yicha cheklov (IP throttle'dan tashqari).
 OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=60)

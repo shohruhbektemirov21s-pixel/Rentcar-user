@@ -10,13 +10,13 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from apps.cars.models import Car, CarStatus
+from apps.cars.models import Car, CarBlockedDate, CarStatus
 from apps.common.exceptions import DomainError
 from apps.incidents.models import Incident, IncidentType
 from apps.payments.models import DepositStatus, Payment, Provider
-from apps.payments.services import hold_deposit, settle_deposit
+from apps.payments.services import create_payout_for_booking, hold_deposit, settle_deposit
 
-from .models import Booking, BookingStatus
+from .models import Booking, BookingStatus, InspectionPhase, InspectionPhoto
 
 
 class InvalidTransition(DomainError):
@@ -55,6 +55,8 @@ def create_booking(*, renter, car: Car, start_date: date, end_date: date) -> Boo
         raise BookingConflict("Mashina hozir mavjud emas.")
     if _has_overlap(car, start_date, end_date):
         raise BookingConflict
+    if _has_blocked_overlap(car, start_date, end_date):
+        raise BookingConflict("Mashina tanlangan sanalarga owner tomonidan band qilingan.")
 
     days = (end_date - start_date).days + 1
     total_price = (car.price_per_day * days).quantize(Decimal("0.01"))
@@ -92,6 +94,13 @@ def _has_overlap(
     return qs.exists()
 
 
+def _has_blocked_overlap(car: Car, start_date: date, end_date: date) -> bool:
+    """Owner band qilgan (CarBlockedDate) oraliq bilan kesishuv bormi (M7.5)?"""
+    return CarBlockedDate.objects.filter(
+        car=car, start_date__lte=end_date, end_date__gte=start_date
+    ).exists()
+
+
 def confirm_booking(booking: Booking, *, by_user) -> Booking:
     """Owner tasdiqlaydi → zalog BLOKLANADI (HELD), mashina ijaraga o'tadi.
 
@@ -116,6 +125,9 @@ def confirm_booking(booking: Booking, *, by_user) -> Booking:
             raise BookingConflict("Mashina hozir mavjud emas.")
         if _has_overlap(car, booking.start_date, booking.end_date, exclude_pk=booking.pk):
             raise BookingConflict
+        if _has_blocked_overlap(car, booking.start_date, booking.end_date):
+            # Owner PENDING paytida shu oraliqni band qilib qo'ygan bo'lishi mumkin.
+            raise BookingConflict("Mashina tanlangan sanalarga owner tomonidan band qilingan.")
         payment = booking.payment
 
     # Faza 2: tashqi hold — HECH QANDAY lock ushlanmaydi (idempotent)
@@ -151,6 +163,9 @@ def confirm_booking(booking: Booking, *, by_user) -> Booking:
         # Ushlangan zalogni qaytaramiz (locksiz, idempotent)
         settle_deposit(payment, deduction=Decimal("0"))
         raise BookingConflict("Ijara tasdiqlab bo'lmadi; zalog qaytarildi.")
+    _notify_booking(
+        booking.renter_id, "Ijara tasdiqlandi", "Egasi ijarangizni tasdiqladi.", booking
+    )
     return booking
 
 
@@ -212,6 +227,16 @@ def return_booking(booking: Booking, *, by_user) -> Booking:
         booking.status = BookingStatus.COMPLETED
         booking.save(update_fields=["status", "updated_at"])
         Car.objects.filter(pk=booking.car_id).update(status=CarStatus.AVAILABLE)
+        # Owner uchun payout yozuvi (M7.3) — idempotent (OneToOne + get_or_create),
+        # faqat DB yozuvi (tashqi chaqiruv yo'q), shu tranzaksiyada atomar.
+        create_payout_for_booking(booking)
+    dep = booking.payment.deposit_status
+    body = (
+        "Zalog to'liq qaytarildi."
+        if dep == DepositStatus.RELEASED
+        else "Zalogdan ushlab qolindi — batafsil ilovada."
+    )
+    _notify_booking(booking.renter_id, "Ijara yakunlandi", body, booking)
     return booking
 
 
@@ -237,7 +262,64 @@ def cancel_booking(booking: Booking, *, by_user) -> Booking:
     # Faza 2: tashqi release — HECH QANDAY lock ushlanmaydi (idempotent)
     if needs_release:
         settle_deposit(payment, deduction=Decimal("0"))
+    # Bekor qilmagan tomonni xabardor qilamiz.
+    peer_id = booking.car.owner_id if by_user.id == booking.renter_id else booking.renter_id
+    _notify_booking(peer_id, "Ijara bekor qilindi", "Ijara bekor qilindi.", booking)
     return booking
+
+
+# Qaysi fazada booking qaysi holatda bo'lishi shart (M7.2).
+_PHASE_REQUIRED_STATUS = {
+    InspectionPhase.PRE: BookingStatus.CONFIRMED,  # topshirishdan oldin
+    InspectionPhase.POST: BookingStatus.ACTIVE,  # qaytarish paytida
+}
+
+
+@transaction.atomic
+def add_inspection_photo(
+    booking: Booking, *, by_user, phase: str, slot: int, image, odometer_km: int | None = None
+) -> tuple[InspectionPhoto, bool]:
+    """Ko'rik rasmini yuklaydi (M7.2). Qaytaradi: (photo, created).
+
+    Bir xil (phase, slot) qayta yuklansa — eski rasm fayli o'chirilib,
+    yozuv yangisi bilan ALMASHTIRILADI (created=False → API 200).
+    """
+    booking = _lock(booking)
+    if by_user.id not in (booking.renter_id, booking.car.owner_id):
+        raise DomainError("Rasmni faqat ijara ishtirokchisi yuklaydi.", code="forbidden")
+
+    required = _PHASE_REQUIRED_STATUS.get(phase)
+    if required is None:
+        raise DomainError("Noto'g'ri faza.", code="invalid_phase")
+    _require(booking.status, {required})
+
+    existing = booking.inspection_photos.filter(phase=phase, slot=slot).first()
+    if existing is not None:
+        existing.image.delete(save=False)  # eski faylni diskdan o'chiramiz
+        existing.image = image
+        existing.odometer_km = odometer_km
+        existing.uploaded_by = by_user
+        existing.save(update_fields=["image", "odometer_km", "uploaded_by", "updated_at"])
+        return existing, False
+
+    photo = InspectionPhoto.objects.create(
+        booking=booking,
+        uploaded_by=by_user,
+        phase=phase,
+        slot=slot,
+        image=image,
+        odometer_km=odometer_km,
+    )
+    return photo, True
+
+
+def _notify_booking(user_id, title: str, body: str, booking: Booking) -> None:
+    """Ijara hodisasi bo'yicha push (Celery orqali; commit'dan keyin)."""
+    from apps.notifications.services import notify_user
+
+    notify_user(
+        user_id, title=title, body=body, data={"type": "booking", "booking": str(booking.id)}
+    )
 
 
 def _lock(booking: Booking) -> Booking:

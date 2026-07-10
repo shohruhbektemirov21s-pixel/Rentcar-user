@@ -15,7 +15,7 @@ from apps.common.exceptions import DomainError
 from apps.payments.models import DepositStatus
 from apps.payments.services import refund_captured_deposit
 
-from .models import Dispute, DisputeStatus
+from .models import Dispute, DisputeStatus, DisputeType
 
 # Admin `resolve` outcome → yakuniy dispute holati.
 _OUTCOME_STATUS = {
@@ -31,8 +31,19 @@ class DisputeError(DomainError):
 
 
 @transaction.atomic
-def open_dispute(*, booking: Booking, user, reason: str) -> Dispute:
-    """Ijarachi zalog ushlanishiga e'tiroz bildiradi."""
+def open_dispute(
+    *,
+    booking: Booking,
+    user,
+    reason: str,
+    type: str = DisputeType.DEPOSIT,
+    image=None,
+) -> Dispute:
+    """Ijarachi zalog ushlanishiga e'tiroz bildiradi.
+
+    M7.4: `type` (default `deposit` — mavjud oqim buzilmaydi) va ixtiyoriy
+    dalil-rasm (`image`) qabul qilinadi.
+    """
     booking = Booking.objects.select_for_update().select_related("payment").get(pk=booking.pk)
 
     if booking.renter_id != user.id:
@@ -51,8 +62,13 @@ def open_dispute(*, booking: Booking, user, reason: str) -> Dispute:
     if booking.disputes.filter(status=DisputeStatus.PENDING).exists():
         raise DisputeError("Bu ijara uchun allaqachon ochiq nizo mavjud.")
 
+    if type not in DisputeType.values:
+        raise DomainError("Noto'g'ri nizo turi.", code="invalid_type")
+
     try:
-        return Dispute.objects.create(booking=booking, opened_by=user, reason=reason)
+        return Dispute.objects.create(
+            booking=booking, opened_by=user, reason=reason, type=type, image=image
+        )
     except IntegrityError as exc:  # poyga sharoitida unique constraint himoyasi
         raise DisputeError("Bu ijara uchun allaqachon ochiq nizo mavjud.") from exc
 

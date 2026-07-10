@@ -21,6 +21,11 @@ class CarStatus(models.TextChoices):
     HIDDEN = "hidden", "Yashirilgan"
 
 
+class FuelPolicy(models.TextChoices):
+    FULL_TO_FULL = "full_to_full", "To'la olib, to'la qaytarish"
+    SAME_LEVEL = "same_level", "Olingandagi darajada qaytarish"
+
+
 class Car(BaseModel):
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cars"
@@ -42,6 +47,18 @@ class Car(BaseModel):
         blank=True,
         validators=[MinValueValidator(0)],
     )
+
+    # M7.5 — ijara shartlari: null = kunlik km cheklovi yo'q.
+    km_limit_per_day = models.PositiveIntegerField(
+        "Kunlik km cheklovi", null=True, blank=True
+    )
+    fuel_policy = models.CharField(
+        "Yoqilg'i siyosati",
+        max_length=16,
+        choices=FuelPolicy.choices,
+        default=FuelPolicy.FULL_TO_FULL,
+    )
+    tech_passport_no = models.CharField("Texpasport raqami", max_length=20, blank=True)
 
     location = gis_models.PointField("Joylashuv", geography=True, srid=4326)
     address = models.CharField("Manzil", max_length=255, blank=True)
@@ -86,3 +103,31 @@ class CarPhoto(BaseModel):
 
     def __str__(self) -> str:
         return f"Photo({self.car_id}, #{self.order})"
+
+
+class CarBlockedDate(BaseModel):
+    """Owner mashinani vaqtincha band qilib qo'yadigan oraliq (M7.5).
+
+    Shu oraliq bilan kesishgan sanalar uchun booking yaratib/tasdiqlab
+    bo'lmaydi (bookings.services overlap tekshiruvida hisobga olinadi).
+    """
+
+    car = models.ForeignKey(Car, on_delete=models.CASCADE, related_name="blocked_dates")
+    start_date = models.DateField("Boshlanish")
+    end_date = models.DateField("Tugash")
+    reason = models.CharField("Sabab", max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "Band sana oralig'i"
+        verbose_name_plural = "Band sana oraliqlari"
+        ordering = ("start_date",)
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="blocked_date_end_after_start",
+            ),
+        ]
+        indexes = [models.Index(fields=["car", "start_date", "end_date"])]
+
+    def __str__(self) -> str:
+        return f"BlockedDate({self.car_id}, {self.start_date}..{self.end_date})"

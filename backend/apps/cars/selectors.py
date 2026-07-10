@@ -5,15 +5,29 @@ Yozish (write) mantiqidan ajratilgan: selektorlar faqat queryset qaytaradi.
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
-from django.db.models import QuerySet
+from django.db.models import Avg, Count, F, Q, QuerySet
 
 from .models import Car, CarStatus
 
 MAX_RADIUS_KM = 50
 
 
+def with_rating(qs: QuerySet[Car]) -> QuerySet[Car]:
+    """`rating_avg`/`rating_count` annotatsiyasi (M7.1, N+1'siz).
+
+    Faqat RENTER yozgan sharhlar hisoblanadi (mashina sifatini o'lchaydi);
+    owner→renter sharhlari renter reytingiga tegishli. Sharh o'z booking'i
+    orqali bitta qatorda keladi, shuning uchun JOIN'da dublikat bo'lmaydi.
+    """
+    renter_authored = Q(bookings__reviews__author_id=F("bookings__renter_id"))
+    return qs.annotate(
+        rating_avg=Avg("bookings__reviews__rating", filter=renter_authored),
+        rating_count=Count("bookings__reviews", filter=renter_authored, distinct=True),
+    )
+
+
 def available_cars() -> QuerySet[Car]:
-    return (
+    return with_rating(
         Car.objects.filter(status=CarStatus.AVAILABLE)
         .select_related("owner")
         .prefetch_related("photos")
@@ -22,7 +36,7 @@ def available_cars() -> QuerySet[Car]:
 
 def owner_cars(user_id) -> QuerySet[Car]:
     """Joriy foydalanuvchining barcha mashinalari (har qanday statusda)."""
-    return (
+    return with_rating(
         Car.objects.filter(owner_id=user_id)
         .select_related("owner")
         .prefetch_related("photos")

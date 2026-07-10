@@ -1,14 +1,15 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from apps.cars import selectors
-from apps.cars.models import Car, CarPhoto
+from apps.cars.models import Car, CarBlockedDate, CarPhoto
 
 from .permissions import IsOwnerOrReadOnly
-from .serializers import CarPhotoSerializer, CarSerializer
+from .serializers import CarBlockedDateSerializer, CarPhotoSerializer, CarSerializer
 
 
 class CarViewSet(viewsets.ModelViewSet):
@@ -40,7 +41,9 @@ class CarViewSet(viewsets.ModelViewSet):
                 raise ValidationError("lat/lng/radius son bo'lishi kerak.") from exc
         if self.action in ("retrieve", "update", "partial_update", "destroy"):
             # Egasi o'z mashinasini har qanday statusda ko'ra/tahrirlay olishi uchun.
-            return Car.objects.select_related("owner").prefetch_related("photos")
+            return selectors.with_rating(
+                Car.objects.select_related("owner").prefetch_related("photos")
+            )
         return selectors.available_cars()
 
     def perform_create(self, serializer):
@@ -74,6 +77,42 @@ class CarViewSet(viewsets.ModelViewSet):
         photo_id = request.query_params.get("photo_id")
         CarPhoto.objects.filter(car=car, id=photo_id).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    # --- Band sanalar (M7.5) — faqat owner, begona → 404 ---------------------
+    @action(detail=True, methods=["get", "post"], url_path="blocked-dates")
+    def blocked_dates(self, request, pk=None):
+        car = self._own_car(request, pk)
+        if request.method == "GET":
+            serializer = CarBlockedDateSerializer(car.blocked_dates.all(), many=True)
+            return Response(serializer.data)
+        serializer = CarBlockedDateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(car=car)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["delete"],
+        url_path=r"blocked-dates/(?P<bd_id>[^/]+)",
+        url_name="blocked-date-delete",
+    )
+    def delete_blocked_date(self, request, pk=None, bd_id=None):
+        car = self._own_car(request, pk)
+        try:
+            deleted, _ = CarBlockedDate.objects.filter(car=car, id=bd_id).delete()
+        except (ValueError, DjangoValidationError):  # noto'g'ri UUID → topilmadi
+            deleted = 0
+        if not deleted:
+            raise NotFound("Band sana oralig'i topilmadi.")
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _own_car(self, request, pk) -> Car:
+        # Begona resurs → 404 (info-leak konvensiyasi): owner bo'lmagan
+        # foydalanuvchi mashina band-sanalarini boshqarolmaydi va ko'rolmaydi.
+        try:
+            return Car.objects.get(pk=pk, owner_id=request.user.id)
+        except Car.DoesNotExist as exc:
+            raise NotFound("Mashina topilmadi.") from exc
 
 
 def _as_float(value: str | None) -> float | None:

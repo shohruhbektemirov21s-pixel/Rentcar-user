@@ -6,7 +6,7 @@ Holatlar (README §5):
 O'tishlar faqat services.py orqali bajariladi (biznes qoidalari markazda).
 """
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.common.models import BaseModel
@@ -59,3 +59,46 @@ class Booking(BaseModel):
     @property
     def days(self) -> int:
         return (self.end_date - self.start_date).days + 1  # ikkala kun ham hisobga olinadi
+
+
+class InspectionPhase(models.TextChoices):
+    PRE = "pre", "Topshirishdan oldin"
+    POST = "post", "Qaytarish paytida"
+
+
+def inspection_photo_path(instance: "InspectionPhoto", filename: str) -> str:
+    return f"inspections/{instance.booking_id}/{filename}"
+
+
+class InspectionPhoto(BaseModel):
+    """Mashina topshirish/qaytarish dalil-rasmlari (M7.2).
+
+    Slotlar: 1=old, 2=orqa, 3=chap, 4=o'ng, 5=salon, 6=odometr. Bir (booking,
+    phase, slot) uchun bitta rasm — qayta yuklansa almashtiriladi (services).
+    """
+
+    booking = models.ForeignKey(
+        Booking, on_delete=models.CASCADE, related_name="inspection_photos"
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="inspection_photos"
+    )
+    phase = models.CharField(max_length=4, choices=InspectionPhase.choices)
+    slot = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(6)]
+    )
+    image = models.ImageField(upload_to=inspection_photo_path)
+    odometer_km = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Texnik ko'rik rasmi"
+        verbose_name_plural = "Texnik ko'rik rasmlari"
+        ordering = ("phase", "slot")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["booking", "phase", "slot"], name="one_photo_per_slot"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"InspectionPhoto({self.booking_id}, {self.phase}#{self.slot})"

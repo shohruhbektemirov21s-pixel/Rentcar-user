@@ -11,6 +11,9 @@ urlpatterns = [
     path("api/kyc/", include("apps.kyc.api.urls")),
     path("api/", include("apps.cars.api.urls")),
     path("api/", include("apps.bookings.api.urls")),
+    path("api/", include("apps.notifications.api.urls")),
     path("api/", include("apps.chat.api.urls")),
     path("api/", include("apps.disputes.api.urls")),
+    path("api/", include("apps.reviews.api.urls")),
+    path("api/", include("apps.payments.api.urls")),
 ]
