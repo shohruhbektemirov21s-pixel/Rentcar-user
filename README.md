@@ -254,11 +254,19 @@ WS     /ws/chat/{room_id}/          # real-time xabar (WebSocket)
 | **M4 — Chat** ✅ | Django Channels WebSocket (`apps/chat`), JWT query-param auth, REST + WS xabar oqimi | Real-time chat |
 | **M5 — Incident + Dispute** ✅ | Zarar/jarima (M3), zalog nizosi (`apps/disputes`), admin moderatsiya (release/capture/reject) | Nizolarni hal qilish |
 | **M6 — Polish + Release** ✅ | Migratsiyalar, admin panellar, WS xavfsizlik (faqat ishtirokchi → 4401), to'liq i18n, README yangilash | Reliz tayyorligi |
+| **M7 — Trust & Marketplace + Xarita + Push** ✅ | Review/reyting, InspectionPhoto (6-slot pre/post), Payout (komissiya 15%), CarBlockedDate, Dispute type/photo, 24h auto-cancel, xarita (react-native-maps), push (Expo) | Ishonch arxitekturasi |
 
 > **M4–M6 holati (2026-07):** backend `apps/chat` (ChatRoom/Message, consumer,
 > `JWTAuthMiddleware`, `ProtocolTypeRouter`) va `apps/disputes` (Dispute + admin
 > resolve) qurildi; mobil chat (WebSocket hook, "Xabarlar" tab, suhbat ekrani)
 > va dispute UI (Booking detalida) qo'shildi. Batafsil: `docs/M4-M5-M6-CONTRACT.md`.
+>
+> **M7 holati (2026-07-10):** to'liq qurildi va mustaqil QA'dan o'tdi (batafsil:
+> `docs/M7-CONTRACT.md`). Backend 154 test (CI'da bajariladi), mobil 85 test
+> (lokalda o'tadi). **Halol cheklovlar:** xarita hozircha `react-native-maps`
+> (Expo Go'da ishlaydi; Yandex MapKit dev-client bosqichiga qoldirildi); push
+> olish uchun `expo-dev-client` build + EAS projectId kerak; real Payme/MyID
+> hali shartnoma kutmoqda (Open Questions §11).
 
 ---
 

@@ -16,8 +16,8 @@
 | Xavfsizlik (OTP, JWT, throttle) | Puxta | ✅ 8/10 |
 | Test qamrovi (backend) | ~1000 qator | ✅ 8/10 |
 | CI | ruff + migrations + pytest | ✅ 8/10 |
-| **Yandex xarita (mobil)** | **Umuman yo'q** | 🔴 0/10 |
-| **Push-bildirishnoma** | **Umuman yo'q** | 🔴 0/10 |
+| **Xarita (mobil)** | react-native-maps bilan qurildi (Yandex MapKit dev-client bosqichida) | 🟢 8/10 |
+| **Push-bildirishnoma** | Backend + mobil ulandi (dev-client kutmoqda) | 🟢 7/10 |
 | **Real to'lov (Payme/Click)** | Stub, `raise` qiladi | 🔴 2/10 |
 | **Real KYC (MyID)** | Stub, `raise` qiladi | 🔴 2/10 |
 | **Versiya nazorati (git)** | Init qilinmagan | 🔴 0/10 |
@@ -27,16 +27,35 @@
 
 ## 🔴 YUQORI XAVF — release'gacha bloklaydi
 
-### 1. Yandex Xarita mobilda umuman yo'q
+### 1. Xarita — ✅ QURILDI (2026-07-10, M7.7)
 - **Ko'rsatma:** README bosh funksiyasi — "xaritadan yaqindagi bo'sh mashinalarni ko'radi".
-- **Reallik:** `mobile/src/screens/home/HomeScreen.tsx` — oddiy `FlatList` (ro'yxat). Xarita yo'q.
-- **Dalil:** `mobile/package.json`da xarita kutubxonasi yo'q (`react-native-yandex-mapkit` / `react-native-maps` yo'q). `features/map/` papkasi mavjud emas — lekin README §4 uni sanaydi (hujjat noto'g'ri).
-- **Ta'sir:** MVP scope'ining ~20%i bajarilmagan. Backend geo-qidiruv (`lat/lng/radius`, PostGIS) tayyor, faqat UI yo'q.
+- **Bajarildi:** `react-native-maps@1.18` (Expo Go SDK 52'da ishlaydi — Yandex MapKit
+  custom dev-client talab qilgani uchun ATAYLAB keyinga qoldirildi). `HomeScreen`da
+  ro'yxat↔xarita toggle, narx-badge markerlar (`formatSom`), marker→CarDetail,
+  Toshkent fallback region, dark map style (token ranglar), sof mantiq
+  `lib/mapRegion.ts` (8 unit test). QA tomonidan kontrakt-band tekshirilgan.
+- **Qoldi:** real qurilmada vizual ko'rik; standalone Android build uchun
+  `android.config.googleMaps.apiKey` (HomeScreen'da TODO bilan hujjatlangan);
+  Yandex MapKit'ga o'tish — dev-client bosqichi.
 
-### 2. Push-bildirishnoma (FCM / Expo Push) yo'q
+### 2. Push-bildirishnoma (FCM / Expo Push) — ✅ ULANDI (2026-07-10)
 - **Ko'rsatma:** README §2 — chat va ijara xabarlari uchun push va'da qilingan.
-- **Reallik:** Na backend, na mobilda push kodi yo'q. `apps/notifications` faqat SMS (`sms/eskiz.py`, `sms/fake.py`).
-- **Dalil:** `grep -rn "fcm\|expo-push\|push"` — natija bo'sh.
+- **Bajarildi (backend):** `apps/notifications` — `PushToken` modeli + migratsiya,
+  `push/` provayder abstraksiyasi (SMS bilan bir xil naqsh: `base`/`fake`/`expo`,
+  `PUSH_BACKEND` orqali almashadi), `services.notify_user()` (commit'dan keyin,
+  `transaction.on_commit`), `send_push` Celery task (backoff + `DeviceNotRegistered` →
+  token o'chirish), REST `POST/DELETE /api/notifications/push-tokens`, admin.
+  Hodisalar ulandi: chat yangi xabar → peer'ga push; booking confirm/return/cancel.
+  9 ta test (`apps/notifications/tests.py`, CI'da) — register/idempotency/owner-transfer/
+  invalid-token/fan-out.
+- **Bajarildi (mobil):** `expo-notifications` + `expo-device`, `lib/push.ts` (token olish),
+  `api/notifications.ts`, `usePushNotifications` hook (sessiya bilan sinxron register/
+  unregister + tap → deep-link), `resolvePushRoute` sof funksiyasi (unit test).
+  Tekshiruv: `typecheck`/`lint`/`jest` (58 test) yashil, `expo export --platform android`
+  muvaffaqiyatli bundle.
+- **Qoldi (dev-client kutmoqda):** haqiqiy push OLISH uchun `expo-dev-client` build va
+  EAS `projectId` kerak (Expo Go SDK 52 remote push'ni bermaydi). Kod tayyor; faqat
+  `extra.eas.projectId` to'ldirilib, dev-client build qilinishi kutilmoqda.
 
 ### 3. Real to'lov integratsiyasi ishlamaydi (Payme/Click/Uzum)
 - **Reallik:** `apps/payments/providers/payme.py` — barcha metodlar `raise PaymentError("...hali ulanmagan")`.
@@ -202,21 +221,21 @@ majburiy sharti.
 
 ---
 
-### A5 — 🟡 Model qarzi: dizayn-spec backend'dan o'zib ketgan
+### A5 — ✅ YOPILDI (2026-07-10, M7 — `docs/M7-CONTRACT.md`)
 
-Trust design spec (2026-07-09) allaqachon talab qiladi, backend'da esa **yo'q**:
+Trust design spec talab qilgan modellar qurildi va QA'dan o'tdi:
 
 | Kerak model / maydon | Nima uchun | Holat |
 |----------------------|-----------|-------|
-| `InspectionPhoto` (pre/post 6 slot + odometer) | Zarar dalili, dispute asosi | ❌ yo'q |
-| `Review` (renter↔owner reyting) | Ishonch arxitekturasi | ❌ yo'q |
-| `Payout` (owner'ga pul chiqishi) | Marketplace pul oqimi | ❌ yo'q |
-| `Dispute.type` + `photo` | Nizo turini ajratish | ⚠️ qisman (reason bor, type/photo yo'q) |
-| 24h auto-cancel taymer | Tasdiqlanmagan booking'ni bo'shatish | ❌ yo'q (Celery beat kerak) |
-| `Car`: km_limit / fuel / blocked_dates / tech_passport | Real ijara shartlari | ❌ yo'q |
+| `InspectionPhoto` (pre/post 6 slot + odometer) | Zarar dalili, dispute asosi | ✅ `apps/bookings` + mobil 6-slot grid |
+| `Review` (renter↔owner reyting) | Ishonch arxitekturasi | ✅ `apps/reviews` + Car `rating_avg/count` + mobil UI |
+| `Payout` (owner'ga pul chiqishi) | Marketplace pul oqimi | ✅ `apps/payments.Payout` (komissiya 15%, avtomatik, idempotent) + PayoutsScreen |
+| `Dispute.type` + `photo` | Nizo turini ajratish | ✅ type (4 xil) + image; mobil type-chiplar |
+| 24h auto-cancel taymer | Tasdiqlanmagan booking'ni bo'shatish | ✅ `bookings/tasks.py` + Celery beat (har soat) |
+| `Car`: km_limit / fuel / blocked_dates / tech_passport | Real ijara shartlari | ✅ 3 maydon + `CarBlockedDate` (booking overlap-guardga ulangan) |
 
-**Ta'sir:** README §9'da M4–M6 "✅" deб belgilangan, lekin dizayn shundan keyin scope'ni
-kengaytirgan. Roadmap **eskirgan** — bu modellar M7 sifatida rejalashtirilishi kerak.
+Eslatma: `Payout` — ichki hisob-kitob yozuvi; haqiqiy bank o'tkazmasi to'lov
+shartnomasidan keyin ulanadi (ataylab).
 
 ---
 
@@ -254,10 +273,13 @@ kengaytirgan. Roadmap **eskirgan** — bu modellar M7 sifatida rejalashtirilishi
 8. **A4** — Sentry + `/healthz` + structured logging (minimal observability).
 
 **Muhandislik backlog'i (parallel):**
-9. Yandex MapKit'ni mobilga ulash — Expo dev-client + config plugin (eng katta qolgan ish).
-10. Push (`expo-notifications` + FCM/APNs token registratsiyasi + backend `notifications/push`).
+9. ✅ Xarita — bajarildi (2026-07-10, react-native-maps); Yandex MapKit'ga o'tish
+   dev-client bosqichiga qoldirildi.
+10. ✅ Push (`expo-notifications` + token registratsiyasi + backend `notifications/push`) —
+    bajarildi (2026-07-10); faqat dev-client build + EAS `projectId` qoldi.
 11. Webhook imzo-tekshiruvini real provider ulanganda yozish.
-12. **A5** — dizayn-spec model qarzi (InspectionPhoto, Review, Payout, auto-cancel) → M7 rejasi.
+12. ✅ **A5** — dizayn-spec model qarzi to'liq yopildi (2026-07-10, M7:
+    InspectionPhoto, Review, Payout, CarBlockedDate, Dispute.type, auto-cancel).
 
 ---
 
