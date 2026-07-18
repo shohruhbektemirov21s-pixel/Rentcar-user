@@ -92,32 +92,41 @@ def request_otp(phone: str) -> str | None:
     return code if settings.DEBUG else None
 
 
-@transaction.atomic
 def verify_otp(phone: str, code: str) -> tuple[User, dict[str, str]]:
-    """Kodni tekshiradi; to'g'ri bo'lsa foydalanuvchini yaratadi/topadi va JWT beradi."""
-    otp = (
-        OtpCode.objects.select_for_update()
-        .filter(phone=phone, is_used=False, expires_at__gt=timezone.now())
-        .order_by("-created_at")
-        .first()
-    )
-    if otp is None:
-        raise InvalidOtp
+    """Kodni tekshiradi; to'g'ri bo'lsa foydalanuvchini yaratadi/topadi va JWT beradi.
 
-    if otp.attempts >= OtpCode.MAX_ATTEMPTS:
-        otp.is_used = True
-        otp.save(update_fields=["is_used"])
+    DIQQAT: xato-natija atomic blokdan CHIQQANDAN KEYIN raise qilinadi —
+    aks holda `attempts += 1` ham rollback bo'lib, brute-force hisoblagichi
+    hech qachon saqlanmasdi (butun funksiya atomic bo'lgan eski xato).
+    """
+    with transaction.atomic():
+        otp = (
+            OtpCode.objects.select_for_update()
+            .filter(phone=phone, is_used=False, expires_at__gt=timezone.now())
+            .order_by("-created_at")
+            .first()
+        )
+        if otp is None:
+            failure = "invalid"
+        elif otp.attempts >= OtpCode.MAX_ATTEMPTS:
+            otp.is_used = True
+            otp.save(update_fields=["is_used"])
+            failure = "locked"
+        elif not hmac.compare_digest(otp.code_hash, _hash_code(phone, code)):
+            otp.attempts += 1
+            otp.save(update_fields=["attempts"])
+            failure = "invalid"
+        else:
+            failure = None
+            otp.is_used = True
+            otp.save(update_fields=["is_used"])
+            user, _ = User.objects.get_or_create(phone=phone)
+
+    if failure == "locked":
         raise InvalidOtp("Urinishlar soni oshib ketdi. Yangi kod so'rang.")
-
-    if not hmac.compare_digest(otp.code_hash, _hash_code(phone, code)):
-        otp.attempts += 1
-        otp.save(update_fields=["attempts"])
+    if failure:
         raise InvalidOtp
 
-    otp.is_used = True
-    otp.save(update_fields=["is_used"])
-
-    user, _ = User.objects.get_or_create(phone=phone)
     return user, issue_tokens(user)
 
 

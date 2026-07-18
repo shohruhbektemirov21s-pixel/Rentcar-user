@@ -3,6 +3,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.cars import selectors
@@ -23,7 +24,10 @@ class CarViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = CarSerializer
-    permission_classes = [IsOwnerOrReadOnly]
+    # IsAuthenticated ochiq yozilgan: permission_classes global default'ni
+    # ALMASHTIRADI, IsOwnerOrReadOnly esa faqat obyekt darajasida tekshiradi —
+    # usiz butun ViewSet anonim ochilib qolardi.
+    permission_classes = [IsAuthenticated, IsOwnerOrReadOnly]
 
     def get_queryset(self):
         params = self.request.query_params

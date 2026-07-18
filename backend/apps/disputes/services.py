@@ -44,7 +44,13 @@ def open_dispute(
     M7.4: `type` (default `deposit` — mavjud oqim buzilmaydi) va ixtiyoriy
     dalil-rasm (`image`) qabul qilinadi.
     """
-    booking = Booking.objects.select_for_update().select_related("payment").get(pk=booking.pk)
+    # of=("self",): faqat booking qatori lock qilinadi — reverse-O2O `payment`
+    # nullable outer join bo'lgani uchun Postgres uni FOR UPDATE qila olmaydi.
+    booking = (
+        Booking.objects.select_for_update(of=("self",))
+        .select_related("payment")
+        .get(pk=booking.pk)
+    )
 
     if booking.renter_id != user.id:
         raise DomainError("Nizoni faqat ijarachi ochadi.", code="forbidden")
@@ -76,38 +82,47 @@ def open_dispute(
 def resolve_dispute(*, dispute: Dispute, admin, outcome: str, resolution: str = "") -> Dispute:
     """Admin nizoni hal qiladi. `outcome` ∈ {release, capture, reject}.
 
-    Tashqi refund (release) chaqiruvi dispute-lock ichida bo'lmasligi uchun uch
-    fazaga bo'lingan (A1): validatsiya → locksiz refund → yakuniy yozuv.
+    Nizo avval lock ostida CLAIM qilinadi (yakuniy holat yoziladi) — ikki admin
+    bir vaqtda qarama-qarshi qaror bersa faqat bittasi yutadi, ikkinchisi xato
+    oladi va yutgan qarorga zid refund BAJARILMAYDI. Tashqi refund lock
+    tashqarisida (A1); u yiqilsa nizo `resolved_release` + zalog CAPTURED bo'lib
+    qoladi — xuddi shu `release` outcome bilan qayta chaqirish faqat refundni
+    qayta uradi (idempotent retry).
     """
-    # Faza 1: qisqa lock — validatsiya (tashqi chaqiruv YO'Q)
+    if outcome not in _OUTCOME_STATUS:
+        raise DomainError("Noto'g'ri natija turi.", code="invalid_outcome")
+
+    # Faza 1: qisqa lock — nizoni claim qilish (tashqi chaqiruv YO'Q)
     with transaction.atomic():
         dispute = (
             Dispute.objects.select_for_update(of=("self",))
             .select_related("booking", "booking__payment")
             .get(pk=dispute.pk)
         )
-        if dispute.status != DisputeStatus.PENDING:
-            raise DisputeError("Nizo allaqachon hal qilingan.")
-        if outcome not in _OUTCOME_STATUS:
-            raise DomainError("Noto'g'ri natija turi.", code="invalid_outcome")
         payment = dispute.booking.payment
+        if dispute.status != DisputeStatus.PENDING:
+            # Retry yo'li: `release` deb hal qilingan, lekin refund o'tmagan.
+            refund_incomplete = (
+                dispute.status == DisputeStatus.RESOLVED_RELEASE
+                and outcome == "release"
+                and payment.deposit_status == DepositStatus.CAPTURED
+            )
+            if not refund_incomplete:
+                raise DisputeError("Nizo allaqachon hal qilingan.")
+        else:
+            dispute.status = _OUTCOME_STATUS[outcome]
+            dispute.resolution = (resolution or "").strip()
+            dispute.resolved_by = admin
+            dispute.resolved_at = timezone.now()
+            dispute.save(
+                update_fields=[
+                    "status", "resolution", "resolved_by", "resolved_at", "updated_at"
+                ]
+            )
 
     # Faza 2: tashqi refund — HECH QANDAY lock ushlanmaydi (idempotent)
     if outcome == "release":
         refund_captured_deposit(payment)
-
-    # Faza 3: qisqa lock — yakuniy yozuv + double-check
-    with transaction.atomic():
-        dispute = Dispute.objects.select_for_update(of=("self",)).get(pk=dispute.pk)
-        if dispute.status != DisputeStatus.PENDING:
-            return dispute  # boshqa admin ulgurdi (idempotent)
-        dispute.status = _OUTCOME_STATUS[outcome]
-        dispute.resolution = (resolution or "").strip()
-        dispute.resolved_by = admin
-        dispute.resolved_at = timezone.now()
-        dispute.save(
-            update_fields=["status", "resolution", "resolved_by", "resolved_at", "updated_at"]
-        )
     return dispute
 
 

@@ -5,8 +5,11 @@ Auth JWTAuthMiddleware orqali (scope["user"]). Ishtirokchi bo'lmasa —
 `close(code=4401)`. Klient→server: `{"text": "..."}`. Server→klient:
 `{"type":"message","message": <Message DTO>}` yoki `{"type":"read","by": ...}`.
 """
+import json
+
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
+from django.core.serializers.json import DjangoJSONEncoder
 
 from apps.chat import services
 from apps.chat.api.serializers import MessageSerializer
@@ -76,4 +79,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def _serialize(self, message):
-        return MessageSerializer(message).data
+        # DTO'da xom UUID qoladi (PrimaryKeyRelatedField `room` uchun) — uni
+        # kanal-qatlamiga berishdan OLDIN toza JSON tiplariga keltiramiz:
+        # send_json oddiy json.dumps ishlatadi, Redis layer esa msgpack —
+        # ikkalasi ham UUID'ni qabul qilmaydi.
+        data = MessageSerializer(message).data
+        return json.loads(json.dumps(data, cls=DjangoJSONEncoder))

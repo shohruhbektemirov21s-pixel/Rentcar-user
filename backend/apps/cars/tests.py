@@ -58,6 +58,29 @@ class TestGeoSearch:
         assert resp.data["count"] == 1
 
 
+class TestApiAccess:
+    """Audit H1/H2 regressiyalari: anonim kirish yopiq, kontakt/hujjat sizmaydi."""
+
+    def test_list_requires_auth(self, api_client):
+        assert api_client.get(reverse("cars:car-list")).status_code == 401
+
+    def test_mine_requires_auth(self, api_client):
+        assert api_client.get("/api/cars/mine").status_code == 401
+
+    def test_owner_phone_and_tech_passport_not_exposed(self, auth_client):
+        CarFactory(tech_passport_no="AAF1234567")  # boshqa owner'ning mashinasi
+        resp = auth_client.get(reverse("cars:car-list"))
+        row = resp.data["results"][0]
+        assert "phone" not in row["owner"]
+        assert "tech_passport_no" not in row
+
+    def test_owner_sees_own_tech_passport(self, auth_client):
+        car = CarFactory(owner=auth_client.user, tech_passport_no="AAF1234567")
+        resp = auth_client.get(reverse("cars:car-detail", args=[car.id]))
+        assert resp.data["tech_passport_no"] == "AAF1234567"
+        assert "phone" not in resp.data["owner"]
+
+
 class TestCarCrud:
     def test_create_requires_auth(self, api_client):
         assert api_client.post(reverse("cars:car-list"), {}).status_code == 401
@@ -105,7 +128,9 @@ class TestCarCrud:
         assert resp.data["tech_passport_no"] == "AAF1234567"
 
     def test_m7_fields_defaults(self, auth_client):
-        car = CarFactory()
+        # Egasining o'zi so'raydi — aks holda tech_passport_no yashiriladi
+        # (scraping himoyasi) va default'ni tekshirib bo'lmaydi.
+        car = CarFactory(owner=auth_client.user)
         resp = auth_client.get(reverse("cars:car-detail", args=[car.id]))
         assert resp.data["km_limit_per_day"] is None  # null = cheksiz
         assert resp.data["fuel_policy"] == "full_to_full"

@@ -101,6 +101,8 @@ class TestHappyPath:
         services.start_booking(booking, by_user=owner)
         booking.refresh_from_db()
         assert booking.status == BookingStatus.ACTIVE
+        # Ijara haqi topshirish (start) paytida yechiladi — payout shu pulga tayanadi.
+        assert booking.payment.rent_status == RentStatus.PAID
 
         services.return_booking(booking, by_user=owner)
         booking.refresh_from_db()
@@ -109,6 +111,8 @@ class TestHappyPath:
         assert booking.payment.deposit_captured == Decimal("0")
         booking.car.refresh_from_db()
         assert booking.car.status == CarStatus.AVAILABLE
+        # return'dagi himoya-to'ri charge takror yechmagan (idempotent kalit).
+        assert PaymentEvent.objects.filter(kind="charge_rent").count() == 1
 
 
 class TestIncidentCapture:
@@ -149,6 +153,22 @@ class TestStateMachine:
         with pytest.raises(InvalidTransition):
             services.start_booking(booking, by_user=owner)
 
+    def test_cannot_start_before_start_date(self, renter, car, owner):
+        """Owner CONFIRMED ijarani muddatidan haftalar oldin ACTIVE qilib,
+        ijarachining bekor qilish huquqini yo'qota olmasligi kerak."""
+        booking = services.create_booking(
+            renter=renter,
+            car=car,
+            start_date=TODAY + timedelta(days=2),
+            end_date=TODAY + timedelta(days=3),
+        )
+        services.confirm_booking(booking, by_user=owner)
+        with pytest.raises(InvalidTransition):
+            services.start_booking(booking, by_user=owner)
+        booking.refresh_from_db()
+        assert booking.status == BookingStatus.CONFIRMED
+        assert booking.payment.rent_status == RentStatus.PENDING  # haq yechilmagan
+
     def test_cannot_return_before_active(self, renter, car, owner):
         booking = _make(renter, car)
         services.confirm_booking(booking, by_user=owner)
@@ -182,6 +202,21 @@ class TestCancel:
         booking.car.refresh_from_db()
         assert booking.car.status == CarStatus.AVAILABLE
 
+    def test_cancel_pending_does_not_free_rented_car(self, renter, car, owner):
+        """Regressiya: PENDING bekor qilinishi mashinani AVAILABLE qilmasligi kerak —
+        aks holda parallel CONFIRMED ijaradagi mashina qayta listing'ga chiqadi."""
+        other = UserFactory(is_verified=True)
+        b1 = _make(renter, car)
+        b2 = _make(other, car)  # ikkinchi PENDING so'rov
+        services.confirm_booking(b1, by_user=owner)  # mashina RENTED
+
+        services.cancel_booking(b2, by_user=other)
+
+        b2.refresh_from_db()
+        assert b2.status == BookingStatus.CANCELLED
+        car.refresh_from_db()
+        assert car.status == CarStatus.RENTED  # b1 hali band qilib turibdi
+
     def test_rent_charge_idempotent(self, renter, car, owner):
         from apps.payments.services import charge_rent
 
@@ -191,6 +226,46 @@ class TestCancel:
         booking.payment.refresh_from_db()
         assert booking.payment.rent_status == RentStatus.PAID
         assert PaymentEvent.objects.filter(kind="charge_rent").count() == 1
+
+
+class TestRentCharge:
+    """Ijara haqi oqimga ulangan (audit H1): start'da yechiladi, return himoya to'ri."""
+
+    def test_charge_failure_leaves_active_and_retryable(self, renter, car, owner):
+        from apps.payments.providers import PaymentError
+        from apps.payments.providers.fake import FakePaymentProvider
+
+        booking = _make(renter, car)
+        services.confirm_booking(booking, by_user=owner)
+
+        FakePaymentProvider.fail_next = True
+        with pytest.raises(PaymentError):
+            services.start_booking(booking, by_user=owner)
+        booking.refresh_from_db()
+        # Intent yozildi (ACTIVE — endi cancel yo'q), lekin haq yechilmagan.
+        assert booking.status == BookingStatus.ACTIVE
+        assert booking.payment.rent_status == RentStatus.PENDING
+
+        # Qayta chaqirish faqat charge'ni qayta uradi (retry yo'li).
+        services.start_booking(booking, by_user=owner)
+        booking.payment.refresh_from_db()
+        assert booking.payment.rent_status == RentStatus.PAID
+
+    def test_return_charges_rent_as_safety_net(self, renter, car, owner):
+        from apps.payments.providers import PaymentError
+        from apps.payments.providers.fake import FakePaymentProvider
+
+        booking = _make(renter, car)
+        services.confirm_booking(booking, by_user=owner)
+        FakePaymentProvider.fail_next = True
+        with pytest.raises(PaymentError):
+            services.start_booking(booking, by_user=owner)
+
+        # Owner retry qilmasdan to'g'ridan-to'g'ri qaytarsa ham haq yechiladi.
+        services.return_booking(booking, by_user=owner)
+        booking.refresh_from_db()
+        assert booking.status == BookingStatus.COMPLETED
+        assert booking.payment.rent_status == RentStatus.PAID
 
 
 class TestBlockedDates:
@@ -382,6 +457,24 @@ class TestAutoCancelTask:
         assert len(FakePushProvider.outbox) == 1
         assert FakePushProvider.outbox[0].title == "Ijara bekor qilindi"
         assert FakePushProvider.outbox[0].data["booking"] == str(booking.id)
+
+    def test_stale_pending_with_held_deposit_released(self, renter, car):
+        # Confirm fazalari orasidagi crash: hold bajarilgan (HELD), booking esa
+        # PENDING qolgan. Auto-cancel endi zalogni ham ozod qilishi shart —
+        # aks holda bekor bookingda pul muzlab qolardi.
+        from apps.bookings.tasks import auto_cancel_stale_bookings
+        from apps.payments.services import hold_deposit
+
+        booking = _make(renter, car)
+        hold_deposit(booking.payment)
+        self._age(booking, hours=25)
+
+        result = auto_cancel_stale_bookings()
+
+        assert result == {"cancelled": 1}
+        booking.refresh_from_db()
+        assert booking.status == BookingStatus.CANCELLED
+        assert booking.payment.deposit_status == DepositStatus.RELEASED
 
     def test_fresh_pending_and_confirmed_untouched(self, renter, car, owner):
         from apps.bookings.tasks import auto_cancel_stale_bookings

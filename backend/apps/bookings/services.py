@@ -13,8 +13,13 @@ from django.utils import timezone
 from apps.cars.models import Car, CarBlockedDate, CarStatus
 from apps.common.exceptions import DomainError
 from apps.incidents.models import Incident, IncidentType
-from apps.payments.models import DepositStatus, Payment, Provider
-from apps.payments.services import create_payout_for_booking, hold_deposit, settle_deposit
+from apps.payments.models import DepositStatus, Payment, Provider, RentStatus
+from apps.payments.services import (
+    charge_rent,
+    create_payout_for_booking,
+    hold_deposit,
+    settle_deposit,
+)
 
 from .models import Booking, BookingStatus, InspectionPhase, InspectionPhoto
 
@@ -169,14 +174,35 @@ def confirm_booking(booking: Booking, *, by_user) -> Booking:
     return booking
 
 
-@transaction.atomic
 def start_booking(booking: Booking, *, by_user) -> Booking:
-    """Mashina topshirildi: confirmed → active."""
-    booking = _lock(booking)
-    _require_owner(booking, by_user)
-    _require(booking.status, {BookingStatus.CONFIRMED})
-    booking.status = BookingStatus.ACTIVE
-    booking.save(update_fields=["status", "updated_at"])
+    """Mashina topshirildi: confirmed → active. Ijara haqi SHU bosqichda yechiladi.
+
+    Holat avval ACTIVE'ga o'tkaziladi (intent — shundan keyin cancel mumkin
+    emas, ya'ni "haq yechildi-yu ijara bekor bo'ldi" oralig'i yo'q), tashqi
+    `charge_rent` esa lock tashqarisida (A1). Charge yiqilsa booking ACTIVE,
+    rent PENDING qoladi — xuddi shu amalni qayta chaqirish faqat charge'ni
+    qayta uradi (idempotent retry); return ham himoya to'ri sifatida yechadi.
+    """
+    # Faza 1: qisqa lock — guard + intent (tashqi chaqiruv YO'Q)
+    with transaction.atomic():
+        booking = _lock(booking)
+        _require_owner(booking, by_user)
+        retry_charge = (
+            booking.status == BookingStatus.ACTIVE
+            and booking.payment.rent_status != RentStatus.PAID
+        )
+        if not retry_charge:
+            _require(booking.status, {BookingStatus.CONFIRMED})
+            if timezone.localdate() < booking.start_date:
+                raise InvalidTransition(
+                    "Ijarani boshlanish sanasidan oldin faollashtirib bo'lmaydi."
+                )
+            booking.status = BookingStatus.ACTIVE
+            booking.save(update_fields=["status", "updated_at"])
+        payment = booking.payment
+
+    # Faza 2: ijara haqini yechish — HECH QANDAY lock ushlanmaydi (idempotent)
+    charge_rent(payment)
     return booking
 
 
@@ -216,7 +242,11 @@ def return_booking(booking: Booking, *, by_user) -> Booking:
         deduction = booking.incidents.aggregate(total=Sum("amount"))["total"] or Decimal("0")
         payment = booking.payment
 
-    # Faza 2: tashqi settle — HECH QANDAY lock ushlanmaydi (idempotent)
+    # Faza 2: tashqi chaqiruvlar — HECH QANDAY lock ushlanmaydi (idempotent).
+    # charge_rent — himoya to'ri: start'dagi charge yiqilgan bo'lsa ham ijara
+    # haqi kechi bilan shu yerda yechiladi (COMPLETED ⇒ rent PAID invarianti,
+    # aks holda payout yig'ilmagan pulga yozilardi).
+    charge_rent(payment)
     settle_deposit(payment, deduction=deduction)
 
     # Faza 3: qisqa lock — holatni yakunlash (idempotent)
@@ -254,10 +284,15 @@ def cancel_booking(booking: Booking, *, by_user) -> Booking:
             raise DomainError("Bekor qilishga ruxsat yo'q.", code="forbidden")
         _require(booking.status, {BookingStatus.PENDING, BookingStatus.CONFIRMED})
         needs_release = booking.payment.deposit_status == DepositStatus.HELD
+        # Mashinani faqat SHU booking band qilgan bo'lsa (CONFIRMED) bo'shatamiz.
+        # PENDING mashinani band qilmagan — unga tegilsa, parallel CONFIRMED
+        # ijaradagi mashina qayta listing'ga chiqib qolardi.
+        frees_car = booking.status == BookingStatus.CONFIRMED
         payment = booking.payment
         booking.status = BookingStatus.CANCELLED
         booking.save(update_fields=["status", "updated_at"])
-        Car.objects.filter(pk=booking.car_id).update(status=CarStatus.AVAILABLE)
+        if frees_car:
+            Car.objects.filter(pk=booking.car_id).update(status=CarStatus.AVAILABLE)
 
     # Faza 2: tashqi release — HECH QANDAY lock ushlanmaydi (idempotent)
     if needs_release:

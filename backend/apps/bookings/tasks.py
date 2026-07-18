@@ -5,12 +5,14 @@ ichida tasdiqlamagan PENDING ijaralarni avtomatik bekor qiladi. Bu tizim-yo'li:
 `cancel_booking` servisidan ATAYLAB foydalanmaydi (u amaldagi user talab
 qiladi); shunchaki status-guard bilan atomar yangilanadi, so'ng renter'ga push.
 
-PENDING'da zalog hali bloklanmagan (hold faqat confirm'da) — release kerak
-emas; himoya uchun deposit_status baribir tekshiriladi (NONE bo'lmasa faqat
-log warning — pul oqimiga tegilmaydi, reconciliation/admin ko'rib chiqadi).
+PENDING'da zalog hali bloklanmagan (hold faqat confirm'da) — lekin confirm
+fazalari orasidagi crash'da HELD qolishi mumkin. Bunday holatda bekordan so'ng
+zalog lock TASHQARISIDA ozod qilinadi (A1); release yiqilsa — reconcile'dagi
+bekor-booking backstop'i keyingi siklda qayta uradi.
 """
 import logging
 from datetime import timedelta
+from decimal import Decimal
 
 from celery import shared_task
 from django.conf import settings
@@ -18,6 +20,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.payments.models import DepositStatus
+from apps.payments.providers import PaymentError
+from apps.payments.services import settle_deposit
 
 from .models import Booking, BookingStatus
 from .services import _notify_booking
@@ -47,13 +51,10 @@ def auto_cancel_stale_bookings() -> dict:
             )
             if booking.status != BookingStatus.PENDING:  # poyga guardi
                 continue
-            if booking.payment.deposit_status != DepositStatus.NONE:
-                # PENDING'da hold bo'lmasligi kerak — kutilmagan holat, faqat log.
-                logger.warning(
-                    "auto-cancel: booking %s PENDING, lekin deposit_status=%s",
-                    booking.id,
-                    booking.payment.deposit_status,
-                )
+            # Confirm fazalari orasidagi crash'da PENDING'da HELD qolgan bo'lishi
+            # mumkin — bekordan keyin (lock tashqarisida) ozod qilamiz.
+            needs_release = booking.payment.deposit_status == DepositStatus.HELD
+            payment = booking.payment
             booking.status = BookingStatus.CANCELLED
             booking.save(update_fields=["status", "updated_at"])
             # Push commit'dan keyin ketadi (notify_user → transaction.on_commit).
@@ -64,6 +65,17 @@ def auto_cancel_stale_bookings() -> dict:
                 booking,
             )
         cancelled += 1
+
+        if needs_release:
+            # Lock ushlanmaydi (A1); idempotent. Yiqilsa — reconcile backstop'i
+            # (bekor bookingdagi HELD) keyingi siklda qayta uradi.
+            try:
+                settle_deposit(payment, deduction=Decimal("0"))
+            except PaymentError:
+                logger.warning(
+                    "auto-cancel: booking %s zalogi ozod bo'lmadi, reconcile qayta uradi",
+                    booking_id,
+                )
 
     if cancelled:
         logger.info("auto-cancel: %s ta eskirgan PENDING ijara bekor qilindi", cancelled)

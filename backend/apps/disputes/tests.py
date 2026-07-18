@@ -150,6 +150,46 @@ class TestResolveDispute:
         with pytest.raises(DomainError):
             services.resolve_dispute(dispute=dispute, admin=admin, outcome="bekor")
 
+    def test_conflicting_outcome_after_claim_blocked(self, booking_captured, renter, admin):
+        """Race himoyasi (audit H3): nizo claim qilingach, qarama-qarshi qaror
+        xato oladi va yutgan qarorga zid refund BAJARILMAYDI."""
+        dispute = self._open(booking_captured, renter)
+        services.resolve_dispute(dispute=dispute, admin=admin, outcome="capture")
+
+        with pytest.raises(services.DisputeError):
+            services.resolve_dispute(dispute=dispute, admin=admin, outcome="release")
+
+        dispute.refresh_from_db()
+        assert dispute.status == DisputeStatus.RESOLVED_CAPTURE
+        booking_captured.payment.refresh_from_db()
+        # Yutgan qaror capture — pul qaytarilmagan.
+        assert booking_captured.payment.deposit_status == DepositStatus.CAPTURED
+
+    def test_release_refund_failure_retryable_same_outcome(
+        self, booking_captured, renter, admin
+    ):
+        """Refund yiqilsa nizo claim'da qoladi; xuddi shu outcome bilan qayta
+        chaqirish faqat refundni qayta uradi, boshqa outcome esa bloklanadi."""
+        from apps.payments.providers import PaymentError
+        from apps.payments.providers.fake import FakePaymentProvider
+
+        dispute = self._open(booking_captured, renter)
+        FakePaymentProvider.fail_next = True
+        with pytest.raises(PaymentError):
+            services.resolve_dispute(dispute=dispute, admin=admin, outcome="release")
+
+        dispute.refresh_from_db()
+        booking_captured.payment.refresh_from_db()
+        assert dispute.status == DisputeStatus.RESOLVED_RELEASE  # claim yozilgan
+        assert booking_captured.payment.deposit_status == DepositStatus.CAPTURED
+
+        services.resolve_dispute(dispute=dispute, admin=admin, outcome="release")
+        booking_captured.payment.refresh_from_db()
+        assert booking_captured.payment.deposit_status == DepositStatus.RELEASED
+
+        with pytest.raises(services.DisputeError):
+            services.resolve_dispute(dispute=dispute, admin=admin, outcome="capture")
+
 
 # --- Servis: refund idempotent -----------------------------------------------
 class TestRefundIdempotent:

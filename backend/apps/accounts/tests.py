@@ -99,8 +99,14 @@ class TestOtpFlow:
         )
         assert resp.status_code == 400
 
-    @override_settings(REST_FRAMEWORK={"DEFAULT_THROTTLE_RATES": {"otp": "2/min"}})
-    def test_rate_limit_enforced(self, api_client):
+    def test_rate_limit_enforced(self, api_client, monkeypatch):
+        # override_settings(REST_FRAMEWORK=...) bu yerda ishlamaydi:
+        # SimpleRateThrottle.THROTTLE_RATES sinf atributi import paytidagi
+        # dict'ga bog'langan, DRF reload esa YANGI dict yaratadi — shu bois
+        # mavjud dict'ning o'zini vaqtincha yangilaymiz.
+        from rest_framework.throttling import SimpleRateThrottle
+
+        monkeypatch.setitem(SimpleRateThrottle.THROTTLE_RATES, "otp", "2/min")
         cache.clear()
         for _ in range(2):
             api_client.post(reverse("accounts:request-otp"), {"phone": "+998901112233"})

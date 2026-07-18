@@ -12,9 +12,10 @@ class CarPhotoSerializer(serializers.ModelSerializer):
 
 
 class CarOwnerSerializer(serializers.Serializer):
+    # Telefon ATAYLAB yo'q: listing hammaga ochiq, raqam esa faqat ijara
+    # ishtirokchilariga tegishli kontakt (aloqa — booking chati orqali).
     id = serializers.UUIDField(read_only=True)
     full_name = serializers.CharField(read_only=True)
-    phone = serializers.CharField(read_only=True)
 
 
 class CarSerializer(serializers.ModelSerializer):
@@ -63,6 +64,14 @@ class CarSerializer(serializers.ModelSerializer):
             "created_at",
         )
         read_only_fields = ("id", "owner", "created_at")
+
+    def to_representation(self, instance: Car):
+        """Tex-passport raqami — hujjat ma'lumoti: faqat egasining o'ziga qaytariladi."""
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request is None or request.user.id != instance.owner_id:
+            data.pop("tech_passport_no", None)
+        return data
 
     def get_latitude(self, obj: Car) -> float | None:
         return obj.location.y if obj.location else None

@@ -120,6 +120,63 @@ class TestReconciliation:
         payment.refresh_from_db()
         assert payment.rent_status == RentStatus.PENDING  # o'zgarmadi
 
+    def _cancel(self, payment):
+        from apps.bookings.models import Booking, BookingStatus
+
+        Booking.objects.filter(pk=payment.booking_id).update(status=BookingStatus.CANCELLED)
+
+    def test_orphaned_hold_on_cancelled_booking_released(self, payment):
+        # Crash-stsenariy: hold intent PENDING qoldi, booking esa keyin bekor
+        # qilindi (cancel deposit=NONE ko'rgani uchun release qilmagan).
+        # Reconcile hold'ni HELD qilib qo'yishi EMAS, ozod qilishi shart.
+        PaymentEvent.objects.create(
+            payment=payment,
+            kind="authorize",
+            status=EventStatus.PENDING,
+            idempotency_key=f"hold:{payment.booking_id}",
+            amount=payment.deposit_amount,
+        )
+        self._cancel(payment)
+        _backdate(payment)
+
+        reconcile_pending_payments.delay()
+
+        payment.refresh_from_db()
+        assert payment.deposit_status == DepositStatus.RELEASED  # muzlab qolmadi
+        event = PaymentEvent.objects.get(kind="authorize")
+        assert event.status == EventStatus.CONFIRMED
+        release = PaymentEvent.objects.get(kind="release")
+        assert release.status == EventStatus.CONFIRMED
+
+    def test_held_deposit_on_cancelled_booking_swept(self, payment):
+        # Boshqa yo'l: hold to'liq bajarilgan (HELD), lekin cancel'dagi release
+        # yiqilib FAILED bo'lgan — PENDING event yo'q. Backstop sweep topib
+        # ozod qiladi.
+        hold_deposit(payment)
+        self._cancel(payment)
+
+        result = reconcile_pending_payments.delay().result
+
+        payment.refresh_from_db()
+        assert payment.deposit_status == DepositStatus.RELEASED
+        assert result["released_cancelled"] == 1
+
+    def test_sweep_release_failure_retried_next_cycle(self, payment):
+        # Sweep'dagi provayder xatosi taskni yiqitmaydi; keyingi sikl qayta uradi.
+        hold_deposit(payment)
+        self._cancel(payment)
+
+        FakePaymentProvider.fail_next = True
+        result = reconcile_pending_payments.delay().result
+        payment.refresh_from_db()
+        assert payment.deposit_status == DepositStatus.HELD  # bu safar bo'lmadi
+        assert result["released_cancelled"] == 0
+
+        result = reconcile_pending_payments.delay().result  # keyingi sikl
+        payment.refresh_from_db()
+        assert payment.deposit_status == DepositStatus.RELEASED
+        assert result["released_cancelled"] == 1
+
 
 # --- Payout (M7.3) ------------------------------------------------------------
 def _complete_flow(payment):
