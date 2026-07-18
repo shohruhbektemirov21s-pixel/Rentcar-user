@@ -14,3 +14,4 @@ locale/**/*.mo
 htmlcov/
 node_modules/
 .expo/
+celerybeat-schedule*

@@ -272,8 +272,6 @@ WS     /ws/chat/{room_id}/          # real-time xabar (WebSocket)
 
 ## 10. Lokal ishga tushirish (Getting Started)
 
-> To'liq skelet hali yaratilmagan — bu maqsadli buyruqlar (M0 dan keyin ishlaydi).
-
 ```bash
 # 1. Infratuzilma (postgres + redis + minio)
 docker compose up -d
@@ -282,13 +280,28 @@ docker compose up -d
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
+cp .env.example .env          # SECRET_KEY/DATABASE_URL shu yerdan o'qiladi
 python manage.py migrate
-python manage.py runserver
+python manage.py runserver    # oddiy REST uchun; WebSocket ham kerak bo'lsa:
+# daphne -b 0.0.0.0 -p 8000 config.asgi:application
 
-# 3. Mobil ilova
+# 3. Fon vazifalari — reconcile (to'lov saga) va 24h auto-cancel SHU YERDA
+#    bajariladi; worker+beat ishlamasa bu davriy tasklar UMUMAN ishlamaydi.
+#    (Dev'da oddiy tasklar eager/sinxron; davriy tasklar uchun ikkalasini
+#    ishga tushirib, .env da CELERY_TASK_ALWAYS_EAGER=0 qiling.)
+celery -A config worker -l info    # alohida terminal
+celery -A config beat -l info      # alohida terminal
+
+# 4. Mobil ilova
 cd mobile
 npm install
 npx expo start
+```
+
+**Muqobil — to'liq stack konteynerda** (API + worker + beat, alohida terminal shart emas):
+
+```bash
+docker compose --profile app up -d --build
 ```
 
 ---

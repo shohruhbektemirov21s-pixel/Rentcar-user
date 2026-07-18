@@ -1,6 +1,60 @@
 # Lokal ishlab chiqish infratuzilmasi: PostGIS + Redis + MinIO.
-# Backend va mobil ilova host mashinada ishga tushiriladi (README §10).
+# Default (`docker compose up -d`) faqat infra ko'taradi — backend va mobil
+# host mashinada ishga tushiriladi (README §10).
+#
+# To'liq stack (API + celery worker + celery BEAT) konteynerda kerak bo'lsa:
+#   docker compose --profile app up -d --build
+# DIQQAT: reconcile va auto-cancel davriy tasklari faqat worker+beat ishlaganda
+# bajariladi — productionda bu ikki jarayon MAJBURIY.
+
+# Backend/worker/beat uchun umumiy muhit (app profili).
+x-backend-env: &backend-env
+  DJANGO_SETTINGS_MODULE: config.settings.dev
+  SECRET_KEY: dev-secret-change-me
+  DATABASE_URL: postgres://rentcar:rentcar@db:5432/rentcar
+  REDIS_URL: redis://redis:6379/0
+  # Konteynerda real worker bor — eager (sinxron) rejim o'chiriladi.
+  CELERY_TASK_ALWAYS_EAGER: "0"
+
 services:
+  backend:
+    build: ./backend
+    profiles: ["app"]
+    command: sh -c "python manage.py migrate && daphne -b 0.0.0.0 -p 8000 config.asgi:application"
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    profiles: ["app"]
+    command: celery -A config worker -l info
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build: ./backend
+    profiles: ["app"]
+    command: celery -A config beat -l info
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      redis:
+        condition: service_healthy
   db:
     image: postgis/postgis:16-3.4
     environment:

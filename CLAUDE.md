@@ -11,12 +11,18 @@ RentCar — car-rental marketplace monorepo for Uzbekistan: `backend/` (Django 5
 ## Commands
 
 ```bash
-# Infra (PostGIS + Redis + MinIO) — backend/mobile run on the host, not in compose
+# Infra (PostGIS + Redis + MinIO) — backend/mobile run on the host by default
 docker compose up -d
+# Full stack in containers (API + celery worker + celery beat):
+docker compose --profile app up -d --build
 
 # Backend (from backend/, venv with requirements-dev.txt)
 python manage.py migrate
 python manage.py runserver
+# Periodic tasks (payment reconcile, 24h auto-cancel) run ONLY when both of
+# these are up (with CELERY_TASK_ALWAYS_EAGER=0):
+celery -A config worker -l info
+celery -A config beat -l info
 pytest                                   # all tests (pytest.ini sets config.settings.test)
 pytest apps/bookings/tests.py -k test_name   # single test
 ruff check .                             # lint (CI-enforced)
