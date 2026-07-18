@@ -58,10 +58,11 @@ export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<
 
   const booking = query.data;
   const statusMeta = bookingStatusMeta[booking.status];
-  const actions = bookingActions(booking.status);
   const payment = booking.payment;
 
+  // Bookingni faqat ishtirokchilar ko'ra oladi — renter bo'lmasa, demak owner.
   const isRenter = booking.renter === currentUserId;
+  const actions = bookingActions(booking.status, isRenter ? 'renter' : 'owner');
   const myDispute = disputesQuery.data?.results.find((d) => d.booking === bookingId);
   const canDispute =
     isRenter && canOpenDispute(booking.status, payment?.deposit_status) && !myDispute;

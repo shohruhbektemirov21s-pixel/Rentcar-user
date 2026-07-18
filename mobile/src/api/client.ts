@@ -7,7 +7,7 @@ import axios, {
 import { API_URL, REQUEST_TIMEOUT_MS } from '@/lib/config';
 
 import { toApiError } from './errors';
-import { clearTokens, loadTokens, saveAccessToken } from './storage';
+import { clearTokens, loadTokens, saveAccessToken, saveTokens } from './storage';
 
 /**
  * Markaziy HTTP klient:
@@ -49,17 +49,36 @@ type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 
 let refreshPromise: Promise<string | null> | null = null;
 
-export async function refreshAccessToken(): Promise<string | null> {
+/**
+ * Yangi access token oladi. Single-flight: parallel chaqiruvlar (HTTP 401
+ * interceptor, WS 4401 va h.k.) BITTA so'rovni bo'lishadi — backend rotatsiya
+ * (ROTATE_REFRESH_TOKENS + blacklist) rejimida ikkinchi parallel refresh eski
+ * token bilan 401 olib, sessiyani bekorga tugatib yuborardi.
+ */
+export function refreshAccessToken(): Promise<string | null> {
+  refreshPromise ??= doRefresh().finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
+}
+
+async function doRefresh(): Promise<string | null> {
   const tokens = await loadTokens();
   if (!tokens?.refresh) return null;
   try {
     // Interceptorlardan chetlab, xom axios bilan — cheksiz sikl bo'lmasin.
-    const { data } = await axios.post<{ access: string }>(
+    const { data } = await axios.post<{ access: string; refresh?: string }>(
       `${API_URL}/auth/token/refresh`,
       { refresh: tokens.refresh },
       { timeout: REQUEST_TIMEOUT_MS },
     );
-    await saveAccessToken(data.access);
+    if (data.refresh) {
+      // Rotatsiya: eski refresh blacklist'da — yangisini saqlamasak keyingi
+      // refresh 401 bo'lib, foydalanuvchi har ~1 soatda majburan chiqib ketadi.
+      await saveTokens({ access: data.access, refresh: data.refresh });
+    } else {
+      await saveAccessToken(data.access);
+    }
     return data.access;
   } catch {
     return null;
@@ -75,10 +94,8 @@ api.interceptors.response.use(
     if (status === 401 && original && !original._retried) {
       original._retried = true;
 
-      // Bir vaqtda faqat bitta refresh — qolgan so'rovlar shuni kutadi.
-      refreshPromise = refreshPromise ?? refreshAccessToken();
-      const newAccess = await refreshPromise;
-      refreshPromise = null;
+      // Single-flight refreshAccessToken ichida — WS bilan ham bo'lishiladi.
+      const newAccess = await refreshAccessToken();
 
       if (newAccess) {
         original.headers.set('Authorization', `Bearer ${newAccess}`);

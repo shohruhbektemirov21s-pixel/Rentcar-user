@@ -34,6 +34,23 @@ async function ensureAndroidChannel(): Promise<void> {
   });
 }
 
+// Joriy sessiyada backend'ga ro'yxatdan o'tkazilgan push token. Modul
+// darajasida saqlanadi — signOut uni auth tokenlar o'chirilishidan OLDIN
+// backend'dan o'chira olishi kerak (aks holda unregister so'rovi 401 bo'lib,
+// chiqib ketgan userning push'lari qurilmaga kelaverardi).
+let currentPushToken: string | null = null;
+
+export function setCurrentPushToken(token: string | null): void {
+  currentPushToken = token;
+}
+
+/** Tokenni qaytarib, holderni tozalaydi (bir marta ishlatiladi). */
+export function takeCurrentPushToken(): string | null {
+  const token = currentPushToken;
+  currentPushToken = null;
+  return token;
+}
+
 export type PushPlatform = 'ios' | 'android' | 'web';
 
 export interface PushRegistration {

@@ -112,9 +112,9 @@ describe('canOpenDispute', () => {
   });
 });
 
-describe('bookingActions', () => {
+describe('bookingActions (owner)', () => {
   it('pending → confirm + cancel', () => {
-    expect(bookingActions('pending')).toEqual({
+    expect(bookingActions('pending', 'owner')).toEqual({
       confirm: true,
       start: false,
       return: false,
@@ -124,7 +124,7 @@ describe('bookingActions', () => {
   });
 
   it('confirmed → start + cancel', () => {
-    const a = bookingActions('confirmed');
+    const a = bookingActions('confirmed', 'owner');
     expect(a.start).toBe(true);
     expect(a.cancel).toBe(true);
     expect(a.confirm).toBe(false);
@@ -132,28 +132,43 @@ describe('bookingActions', () => {
   });
 
   it('active → return + incident', () => {
-    const a = bookingActions('active');
+    const a = bookingActions('active', 'owner');
     expect(a.return).toBe(true);
     expect(a.incident).toBe(true);
     expect(a.cancel).toBe(false);
   });
 
-  it('returned → incident only', () => {
-    const a = bookingActions('returned');
-    expect(a.incident).toBe(true);
+  it('returned → no actions (backend incidentni faqat ACTIVE holatda oladi)', () => {
+    const a = bookingActions('returned', 'owner');
+    expect(a.incident).toBe(false);
     expect(a.return).toBe(false);
     expect(a.cancel).toBe(false);
   });
 
   it('completed / cancelled → no actions', () => {
     for (const s of ['completed', 'cancelled'] as BookingStatus[]) {
-      expect(bookingActions(s)).toEqual({
+      expect(bookingActions(s, 'owner')).toEqual({
         confirm: false,
         start: false,
         return: false,
         cancel: false,
         incident: false,
       });
+    }
+  });
+});
+
+describe('bookingActions (renter)', () => {
+  // Regressiya (audit H1-mobil): renter faqat cancel ko'radi — confirm/start/
+  // return/incident tugmalari backend'da 403 bilan tugaydigan "o'lik" tugmalar edi.
+  it("renter cancel qila oladi (pending/confirmed), boshqa amal ko'rinmaydi", () => {
+    for (const s of BOOKING_STATUSES) {
+      const a = bookingActions(s, 'renter');
+      expect(a.confirm).toBe(false);
+      expect(a.start).toBe(false);
+      expect(a.return).toBe(false);
+      expect(a.incident).toBe(false);
+      expect(a.cancel).toBe(s === 'pending' || s === 'confirmed');
     }
   });
 });

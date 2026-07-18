@@ -1,7 +1,6 @@
 import { Image } from 'expo-image';
 import {
   Dimensions,
-  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +13,7 @@ import { Button } from '@/components/Button';
 import { EmptyState, ErrorView, Loading } from '@/components/StateViews';
 import { useCar } from '@/features/cars/queries';
 import { useCarReviews } from '@/features/reviews/queries';
-import { formatDate, formatPhone, formatSom } from '@/lib/format';
+import { formatDate, formatSom } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { formatRatingBadge, formatStars } from '@/lib/rating';
 import { fuelPolicyLabels, isCarBookable } from '@/lib/status';
@@ -104,15 +103,10 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
             </View>
           ) : null}
 
+          {/* Kontakt (telefon) ataylab yo'q — PII; aloqa booking chati orqali. */}
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>{t.car.owner}</Text>
             <Text style={styles.ownerName}>{car.owner.full_name || '—'}</Text>
-            <Text
-              style={styles.ownerPhone}
-              onPress={() => Linking.openURL(`tel:${car.owner.phone}`)}
-            >
-              {formatPhone(car.owner.phone)}
-            </Text>
           </View>
 
           {/* Sharhlar (M7.1) — birinchi sahifa */}
@@ -194,7 +188,6 @@ const styles = StyleSheet.create({
   sectionTitle: { ...typography.h3, color: palette.text },
   description: { ...typography.body, color: palette.textMuted, lineHeight: 22 },
   ownerName: { ...typography.bodyBold, color: palette.text },
-  ownerPhone: { ...typography.body, color: palette.primary },
   // EmptyState flex:1 — ScrollView ichida balandlik berish uchun o'ram.
   reviewsEmpty: { minHeight: 120 },
   reviewCard: {

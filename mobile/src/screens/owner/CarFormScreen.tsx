@@ -71,7 +71,7 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
     setStatus(car.status);
     setKmLimit(car.km_limit_per_day != null ? String(car.km_limit_per_day) : '');
     setFuelPolicy(car.fuel_policy);
-    setTechPassport(car.tech_passport_no);
+    setTechPassport(car.tech_passport_no ?? '');
     if (car.latitude != null && car.longitude != null) {
       setCoords({ lat: car.latitude, lng: car.longitude });
     }

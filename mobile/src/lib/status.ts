@@ -78,23 +78,33 @@ export const carStatusMeta: Record<CarStatus, { label: string; tone: Tone }> = {
 /** Owner qo'lda o'zgartira oladigan statuslar (ijaradagi mashinani qo'lda o'zgartirmaydi). */
 export const ownerEditableStatuses: CarStatus[] = ['available', 'maintenance', 'hidden'];
 
+/** Joriy foydalanuvchining ijaradagi roli. */
+export type BookingRole = 'owner' | 'renter';
+
 /**
- * Ijara holatiga qarab foydalanuvchiga ko'rsatiladigan amallar.
- * Backend `services.py` state-machine bilan mos: pending→confirm/cancel,
- * confirmed→start/cancel, active→return/incident.
+ * Ijara holati VA rolga qarab foydalanuvchiga ko'rsatiladigan amallar.
+ * Backend `services.py` state-machine bilan mos: confirm/start/return/incident —
+ * faqat mashina egasi (`_require_owner`), cancel — ikkala tomon.
+ * Rolsiz ko'rsatilsa renter 403 oladigan "o'lik" tugmalar chiqib qolardi.
  */
-export function bookingActions(status: BookingStatus): {
+export function bookingActions(
+  status: BookingStatus,
+  role: BookingRole,
+): {
   confirm: boolean;
   start: boolean;
   return: boolean;
   cancel: boolean;
   incident: boolean;
 } {
+  const isOwner = role === 'owner';
   return {
-    confirm: status === 'pending',
-    start: status === 'confirmed',
-    return: status === 'active',
+    confirm: isOwner && status === 'pending',
+    start: isOwner && status === 'confirmed',
+    return: isOwner && status === 'active',
     cancel: status === 'pending' || status === 'confirmed',
-    incident: status === 'active' || status === 'returned',
+    // Backend incidentni faqat ACTIVE'da qabul qiladi ('returned' hech qachon
+    // berilmaydigan o'lik holat — unga tugma chiqarish 403 bilan tugaydi).
+    incident: isOwner && status === 'active',
   };
 }

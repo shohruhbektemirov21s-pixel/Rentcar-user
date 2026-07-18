@@ -13,6 +13,11 @@ export async function verifyOtp(phone: string, code: string): Promise<AuthRespon
   return data;
 }
 
+/** Chiqishda refresh tokenni server tomonda bekor qiladi (blacklist). */
+export async function logout(refresh: string): Promise<void> {
+  await api.post('/auth/logout', { refresh });
+}
+
 export async function getMe(): Promise<User> {
   const { data } = await api.get<User>('/auth/me');
   return data;

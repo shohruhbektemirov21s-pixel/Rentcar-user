@@ -34,9 +34,10 @@ export interface CarPhoto {
 }
 
 export interface CarOwner {
+  // Telefon ataylab yo'q: backend listing'da kontakt qaytarmaydi (PII);
+  // aloqa — booking chati orqali.
   id: string;
   full_name: string;
-  phone: string;
 }
 
 export type FuelPolicy = 'full_to_full' | 'same_level';
@@ -64,7 +65,8 @@ export interface Car {
   /** Kunlik km limiti; null = cheksiz (M7). */
   km_limit_per_day: number | null;
   fuel_policy: FuelPolicy;
-  tech_passport_no: string;
+  /** Faqat mashina egasining o'ziga qaytariladi (hujjat ma'lumoti). */
+  tech_passport_no?: string;
   created_at: string;
 }
 

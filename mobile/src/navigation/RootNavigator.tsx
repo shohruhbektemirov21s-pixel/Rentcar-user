@@ -1,7 +1,7 @@
 import { DarkTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
-import { Loading } from '@/components/StateViews';
+import { ErrorView, Loading } from '@/components/StateViews';
 import { t } from '@/lib/i18n';
 import { palette } from '@/lib/theme';
 import { PhoneScreen } from '@/screens/auth/PhoneScreen';
@@ -36,9 +36,17 @@ const navTheme: Theme = {
 
 export function RootNavigator() {
   const status = useAuthStore((s) => s.status);
+  const bootstrap = useAuthStore((s) => s.bootstrap);
+  const bootstrapError = useAuthStore((s) => s.bootstrapError);
 
   if (status === 'loading') {
     return <Loading />;
+  }
+
+  // Offline/server xatosi — sessiya SAQLANGAN, faqat retry taklif qilamiz
+  // (login ekraniga tushirish foydalanuvchini qayta SMS OTP'ga majburlardi).
+  if (status === 'error') {
+    return <ErrorView error={bootstrapError} onRetry={() => void bootstrap()} />;
   }
 
   const authed = status === 'authenticated';

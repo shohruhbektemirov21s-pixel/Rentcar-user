@@ -1,10 +1,12 @@
 import * as Notifications from 'expo-notifications';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 
 import { notificationsApi } from '@/api';
 import {
   configureNotificationHandler,
   registerForPushNotifications,
+  setCurrentPushToken,
+  takeCurrentPushToken,
 } from '@/lib/push';
 import { navigateFromPush } from '@/navigation/navigationRef';
 import { useAuthStore } from '@/store/authStore';
@@ -17,15 +19,13 @@ configureNotificationHandler();
  * tegishli ekranga bog'laydi.
  *
  * - Autentifikatsiyadan so'ng: ruxsat so'raydi, `ExpoPushToken` oladi, backend'ga
- *   yozadi (idempotent).
- * - Chiqishdan (logout) oldin: tokenni backend'dan o'chiradi (bu qurilmaga push
- *   kelmaydi). Token `ref`da saqlanadi — logout paytida ham qo'lda bo'lishi uchun.
+ *   yozadi (idempotent). Token `lib/push` holderida saqlanadi — asosiy
+ *   unregister endi `authStore.signOut` ichida, auth token hali mavjudligida.
  * - Push bosilganda: `data` yukiga qarab chat/booking ekraniga o'tadi (sovuq
  *   start ham).
  */
 export function usePushNotifications(): void {
   const status = useAuthStore((s) => s.status);
-  const tokenRef = useRef<string | null>(null);
 
   // Sessiyaga qarab tokenni ro'yxatga qo'yish / o'chirish.
   useEffect(() => {
@@ -35,17 +35,20 @@ export function usePushNotifications(): void {
       void (async () => {
         const reg = await registerForPushNotifications();
         if (cancelled || !reg) return;
-        tokenRef.current = reg.token;
+        setCurrentPushToken(reg.token);
         try {
           await notificationsApi.registerPushToken(reg.token, reg.platform);
         } catch {
           // Tarmoq/serverda xato — push'siz davom etamiz, keyingi kirishda qayta urinadi.
         }
       })();
-    } else if (status === 'unauthenticated' && tokenRef.current) {
-      const token = tokenRef.current;
-      tokenRef.current = null;
-      void notificationsApi.unregisterPushToken(token).catch(() => undefined);
+    } else if (status === 'unauthenticated') {
+      // signOut odatda tokenni o'zi o'chirib bo'lgan (holder bo'sh qaytadi);
+      // bu tarmoq faqat 401-forced logout uchun zaxira urinish.
+      const token = takeCurrentPushToken();
+      if (token) {
+        void notificationsApi.unregisterPushToken(token).catch(() => undefined);
+      }
     }
 
     return () => {

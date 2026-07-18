@@ -9,7 +9,7 @@ import {
 function makeCar(overrides: Partial<Car> = {}): Car {
   return {
     id: 'car-1',
-    owner: { id: 'u-1', full_name: 'Test Egasi', phone: '+998901234567' },
+    owner: { id: 'u-1', full_name: 'Test Egasi' },
     brand: 'Chevrolet',
     model: 'Malibu',
     year: 2022,
