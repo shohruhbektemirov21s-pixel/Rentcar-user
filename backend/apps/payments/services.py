@@ -136,6 +136,20 @@ def settle_deposit(payment: Payment, *, deduction: Decimal) -> Payment:
     else:
         idem = f"capture:{payment.booking_id}"
         event = _begin(payment, "capture", idem, deduction)
+        if event.amount != deduction:
+            # Takroriy urinishda summa qayta hisoblangan (masalan, orada yangi
+            # incident qo'shilgan). Kalit amount'siz bo'lgani uchun kalit↔summa
+            # mosligini event orqali ushlab turamiz:
+            if event.status == EventStatus.FAILED:
+                # Provayder oldingi summani bajarmagan — intentni yangilaymiz.
+                event.amount = deduction
+                event.status = EventStatus.PENDING
+                event.save(update_fields=["amount", "status", "updated_at"])
+            else:
+                # PENDING (in-doubt): provayder ESKI summa bilan chaqirilgan
+                # bo'lishi mumkin va kalit bo'yicha replay o'sha natijani
+                # qaytaradi — birinchi intent g'olib, DB ham shunga yoziladi.
+                deduction = event.amount
         new_status, captured = DepositStatus.CAPTURED, deduction
         call = lambda: provider.capture_deposit(  # noqa: E731
             reference=str(payment.booking_id), amount=deduction, idempotency_key=idem

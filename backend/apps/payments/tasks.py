@@ -66,7 +66,9 @@ def _redrive(event: PaymentEvent) -> None:
             return
         hold_deposit(payment)
     elif kind == "capture":
-        settle_deposit(payment, deduction=event.amount or 0)
+        # event.amount — birinchi intent; settle_deposit kalit↔summa mosligini
+        # shu event orqali saqlaydi (capture'da amount doim > 0).
+        settle_deposit(payment, deduction=event.amount or Decimal("0"))
     elif kind == "release":
         settle_deposit(payment, deduction=0)
     elif kind == "refund":

@@ -178,6 +178,56 @@ class TestReconciliation:
         assert result["released_cancelled"] == 1
 
 
+class TestCaptureAmountConsistency:
+    """Capture kaliti amount'siz — kalit↔summa mosligi event-intent orqali."""
+
+    def test_failed_retry_updates_intent_amount(self, payment):
+        # 1-urinish (100) provayderda yiqildi; orada incident qo'shilib summa
+        # 150 bo'ldi. FAILED = provayder hech narsa qilmagan → intent yangilanadi.
+        from apps.payments.services import settle_deposit
+
+        hold_deposit(payment)
+        FakePaymentProvider.fail_next = True
+        with pytest.raises(PaymentError):
+            settle_deposit(payment, deduction=Decimal("100.00"))
+        event = PaymentEvent.objects.get(kind="capture")
+        assert event.status == EventStatus.FAILED
+        assert event.amount == Decimal("100.00")
+
+        settle_deposit(payment, deduction=Decimal("150.00"))
+
+        payment.refresh_from_db()
+        event.refresh_from_db()
+        assert payment.deposit_status == DepositStatus.CAPTURED
+        assert payment.deposit_captured == Decimal("150.00")
+        # Audit yozuvi provayderga yuborilgan summa bilan mos.
+        assert event.amount == Decimal("150.00")
+        assert event.status == EventStatus.CONFIRMED
+
+    def test_indoubt_pending_first_intent_wins(self, payment):
+        # PENDING = provayder ESKI summa (100) bilan chaqirilgan bo'lishi mumkin
+        # (crash in-doubt). Kalit bo'yicha replay o'sha natijani qaytaradi —
+        # qayta hisoblangan 150 emas, birinchi intent (100) yoziladi.
+        from apps.payments.services import settle_deposit
+
+        hold_deposit(payment)
+        PaymentEvent.objects.create(
+            payment=payment,
+            kind="capture",
+            status=EventStatus.PENDING,
+            idempotency_key=f"capture:{payment.booking_id}",
+            amount=Decimal("100.00"),
+        )
+
+        settle_deposit(payment, deduction=Decimal("150.00"))
+
+        payment.refresh_from_db()
+        event = PaymentEvent.objects.get(kind="capture")
+        assert payment.deposit_captured == Decimal("100.00")
+        assert event.amount == Decimal("100.00")
+        assert event.status == EventStatus.CONFIRMED
+
+
 # --- Payout (M7.3) ------------------------------------------------------------
 def _complete_flow(payment):
     """Ijarani to'liq yakunlaydi (confirm → start → return) va booking qaytaradi."""
