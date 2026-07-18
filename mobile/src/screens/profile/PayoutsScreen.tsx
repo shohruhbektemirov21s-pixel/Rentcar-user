@@ -1,4 +1,4 @@
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 
 import type { Booking, Payout } from '@/api/types';
 import { Badge } from '@/components/Badge';
@@ -12,7 +12,8 @@ import { palette, radius, spacing, typography } from '@/lib/theme';
 
 /**
  * Owner payoutlari ro'yxati (M7.3). Payout DTO'da booking faqat ID —
- * mashina/sana ma'lumotini owner bookinglari keshidan bog'lab ko'rsatamiz.
+ * mashina/sana ma'lumotini bookinglar keshining BARCHA yuklangan
+ * sahifalaridan bog'lab ko'rsatamiz; topilmasa ID fallback qoladi.
  */
 export function PayoutsScreen() {
   const payoutsQuery = usePayouts();
@@ -23,10 +24,18 @@ export function PayoutsScreen() {
     return <ErrorView error={payoutsQuery.error} onRetry={() => payoutsQuery.refetch()} />;
   }
 
-  const payouts = payoutsQuery.data.results;
+  const payouts = payoutsQuery.data.pages.flatMap((page) => page.results);
   const bookingById = new Map<string, Booking>(
-    (bookingsQuery.data?.results ?? []).map((b) => [b.id, b]),
+    (bookingsQuery.data?.pages ?? [])
+      .flatMap((page) => page.results)
+      .map((b): [string, Booking] => [b.id, b]),
   );
+
+  const loadMore = () => {
+    if (payoutsQuery.hasNextPage && !payoutsQuery.isFetchingNextPage) {
+      payoutsQuery.fetchNextPage();
+    }
+  };
 
   return (
     <FlatList
@@ -37,6 +46,13 @@ export function PayoutsScreen() {
       renderItem={({ item }) => (
         <PayoutCard payout={item} booking={bookingById.get(item.booking)} />
       )}
+      onEndReached={loadMore}
+      onEndReachedThreshold={0.4}
+      ListFooterComponent={
+        payoutsQuery.isFetchingNextPage ? (
+          <ActivityIndicator color={palette.primary} style={styles.footerSpinner} />
+        ) : null
+      }
       ListEmptyComponent={
         <EmptyState title={t.payouts.empty} hint={t.payouts.emptyHint} />
       }
@@ -114,4 +130,5 @@ const styles = StyleSheet.create({
   rowValue: { ...typography.bodyBold, color: palette.text },
   net: { ...typography.h3, color: palette.success },
   paidAt: { ...typography.caption, color: palette.textFaint },
+  footerSpinner: { marginVertical: spacing.md },
 });

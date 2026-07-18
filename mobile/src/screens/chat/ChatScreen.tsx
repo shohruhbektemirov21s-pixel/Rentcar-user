@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -33,6 +34,19 @@ function mergeMessages(base: ChatMessage[], incoming: ChatMessage[]): ChatMessag
 
 export function ChatScreen({ route, navigation }: RootStackScreenProps<'ChatRoom'>) {
   const { roomId, title } = route.params;
+
+  // Push orqali boshqa xonaga o'tilganda param yangilanadi — title bo'lmasa
+  // eski xona sarlavhasi qolib ketmasligi uchun standart sarlavhaga qaytamiz.
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: title ?? t.chat.title });
+  }, [navigation, title]);
+
+  // key={roomId}: xona almashganda ichki komponent to'liq qayta o'rnatiladi —
+  // xabarlar, qoralama va WebSocket holati aralashib ketmaydi (push tuzatishi).
+  return <ChatRoomView key={roomId} roomId={roomId} />;
+}
+
+function ChatRoomView({ roomId }: { roomId: string }) {
   const currentUserId = useAuthStore((s) => s.user?.id);
 
   const query = useChatMessages(roomId);
@@ -42,15 +56,19 @@ export function ChatScreen({ route, navigation }: RootStackScreenProps<'ChatRoom
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  // Pastga aylantirishni faqat ENG SO'NGGI xabar o'zgarganda qilamiz —
+  // eski sahifa yuklanganda (prepend) foydalanuvchini pastga uloqtirmaslik uchun.
+  const lastIdRef = useRef<string | null>(null);
+  const pendingScrollRef = useRef(false);
+  // onStartReached ochilish paytida ham otiladi — faqat foydalanuvchi haqiqatan
+  // yuqoriga aylantirganda eski sahifani yuklaymiz.
+  const userScrolledRef = useRef(false);
 
-  useLayoutEffect(() => {
-    if (title) navigation.setOptions({ title });
-  }, [navigation, title]);
-
-  // Server javobi kelganda mahalliy real-time xabarlar bilan birlashtiramiz.
+  // Server sahifalari kelganda mahalliy real-time xabarlar bilan birlashtiramiz.
   useEffect(() => {
     if (!query.data) return;
-    setMessages((prev) => mergeMessages(query.data.results, prev));
+    const fromServer = query.data.pages.flatMap((page) => page.results);
+    setMessages((prev) => mergeMessages(fromServer, prev));
   }, [query.data]);
 
   const appendMessage = useCallback(
@@ -63,15 +81,24 @@ export function ChatScreen({ route, navigation }: RootStackScreenProps<'ChatRoom
 
   const socket = useChatSocket({ roomId, onMessage: appendMessage });
 
-  // Ochilganda o'qilmaganlarni belgilaymiz.
+  // Ochilganda o'qilmaganlarni belgilaymiz (komponent xonaga key bilan bog'langan).
   useEffect(() => {
     markRead.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
 
-  useEffect(() => {
-    if (messages.length) listRef.current?.scrollToEnd({ animated: true });
-  }, [messages.length]);
+  // Eng so'nggi xabar o'zgardimi? Layout bosqichida belgilab qo'yamiz —
+  // onContentSizeChange undan keyin otiladi va shunda pastga aylantiradi.
+  useLayoutEffect(() => {
+    const lastId = messages[messages.length - 1]?.id ?? null;
+    if (lastId && lastId !== lastIdRef.current) pendingScrollRef.current = true;
+    lastIdRef.current = lastId;
+  }, [messages]);
+
+  const loadOlder = () => {
+    if (!userScrolledRef.current) return;
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+  };
 
   const onSend = () => {
     const text = draft.trim();
@@ -121,7 +148,25 @@ export function ChatScreen({ route, navigation }: RootStackScreenProps<'ChatRoom
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={<Text style={styles.empty}>{t.chat.messagesEmpty}</Text>}
-        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+        ListHeaderComponent={
+          query.isFetchingNextPage ? (
+            <ActivityIndicator color={palette.primary} style={styles.olderSpinner} />
+          ) : null
+        }
+        // Ro'yxat boshiga yetganda eskiroq sahifani yuklaymiz.
+        onStartReached={loadOlder}
+        onStartReachedThreshold={0.2}
+        onScrollBeginDrag={() => {
+          userScrolledRef.current = true;
+        }}
+        // Eski sahifa tepaga qo'shilganda ko'rinib turgan xabarlar joyida qoladi.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onContentSizeChange={() => {
+          if (pendingScrollRef.current) {
+            pendingScrollRef.current = false;
+            listRef.current?.scrollToEnd({ animated: false });
+          }
+        }}
       />
       <View style={styles.inputBar}>
         <TextInput
@@ -158,6 +203,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
   },
   list: { padding: spacing.lg, gap: spacing.xs, flexGrow: 1 },
+  olderSpinner: { paddingVertical: spacing.sm },
   empty: {
     ...typography.body,
     color: palette.textMuted,

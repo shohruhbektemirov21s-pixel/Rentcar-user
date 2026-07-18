@@ -8,8 +8,11 @@ import type {
   UploadInspectionPhotoPayload,
 } from './types';
 
-export async function listBookings(): Promise<Paginated<Booking>> {
-  const { data } = await api.get<Paginated<Booking>>('/bookings');
+/** Foydalanuvchi bookinglari — DRF sahifasi bo'yicha (1'dan boshlanadi). */
+export async function listBookings(page = 1): Promise<Paginated<Booking>> {
+  const { data } = await api.get<Paginated<Booking>>('/bookings', {
+    params: { page },
+  });
   return data;
 }
 

@@ -1,4 +1,12 @@
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import type { Booking } from '@/api/types';
 import { Badge } from '@/components/Badge';
@@ -12,10 +20,15 @@ import type { MainTabScreenProps } from '@/navigation/types';
 
 export function BookingsScreen({ navigation }: MainTabScreenProps<'Bookings'>) {
   const query = useBookings();
-  const bookings = query.data?.results ?? [];
+  // Barcha yuklangan sahifalar bitta ro'yxatda.
+  const bookings = query.data?.pages.flatMap((page) => page.results) ?? [];
 
   if (query.isLoading) return <Loading />;
   if (query.isError) return <ErrorView error={query.error} onRetry={() => query.refetch()} />;
+
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
+  };
 
   const renderItem = ({ item }: { item: Booking }) => {
     const meta = bookingStatusMeta[item.status];
@@ -48,9 +61,16 @@ export function BookingsScreen({ navigation }: MainTabScreenProps<'Bookings'>) {
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={<EmptyState title={t.booking.empty} />}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          query.isFetchingNextPage ? (
+            <ActivityIndicator color={palette.primary} style={styles.footerSpinner} />
+          ) : null
+        }
         refreshControl={
           <RefreshControl
-            refreshing={query.isRefetching}
+            refreshing={query.isRefetching && !query.isFetchingNextPage}
             onRefresh={() => query.refetch()}
             tintColor={palette.primary}
           />
@@ -82,4 +102,5 @@ const styles = StyleSheet.create({
   carName: { ...typography.h3, color: palette.text, flex: 1, marginRight: spacing.sm },
   dates: { ...typography.caption, color: palette.textMuted },
   total: { ...typography.bodyBold, color: palette.primary },
+  footerSpinner: { marginVertical: spacing.md },
 });

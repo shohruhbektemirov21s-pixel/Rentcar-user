@@ -1,4 +1,12 @@
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import type { ChatRoom } from '@/api/types';
 import { EmptyState, ErrorView, Loading } from '@/components/StateViews';
@@ -9,10 +17,16 @@ import type { MainTabScreenProps } from '@/navigation/types';
 
 export function ChatRoomsScreen({ navigation }: MainTabScreenProps<'Chat'>) {
   const query = useChatRooms();
-  const rooms = query.data?.results ?? [];
+  // Barcha yuklangan sahifalarni bitta ro'yxatga yig'amiz.
+  const rooms = query.data?.pages.flatMap((page) => page.results) ?? [];
 
   if (query.isLoading) return <Loading />;
   if (query.isError) return <ErrorView error={query.error} onRetry={() => query.refetch()} />;
+
+  // Ro'yxat oxiriga yetganda keyingi sahifani yuklaymiz.
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+  };
 
   const renderItem = ({ item }: { item: ChatRoom }) => {
     const title = `${item.car.brand} ${item.car.model}`;
@@ -58,6 +72,13 @@ export function ChatRoomsScreen({ navigation }: MainTabScreenProps<'Chat'>) {
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={<EmptyState title={t.chat.empty} hint={t.chat.emptyHint} />}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          query.isFetchingNextPage ? (
+            <ActivityIndicator color={palette.primary} style={styles.footerSpinner} />
+          ) : null
+        }
         refreshControl={
           <RefreshControl
             refreshing={query.isRefetching}
@@ -79,6 +100,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   list: { padding: spacing.lg, gap: spacing.sm, flexGrow: 1 },
+  footerSpinner: { paddingVertical: spacing.md },
   card: {
     flexDirection: 'row',
     alignItems: 'center',

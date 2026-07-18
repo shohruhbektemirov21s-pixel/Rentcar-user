@@ -10,8 +10,13 @@ export async function createReview(
   return data;
 }
 
-/** Mashina bookinglari bo'yicha yozilgan sharhlar (paginatsiyalangan). */
-export async function listCarReviews(carId: string): Promise<Paginated<Review>> {
-  const { data } = await api.get<Paginated<Review>>(`/cars/${carId}/reviews`);
+/** Mashina bookinglari bo'yicha yozilgan sharhlar (DRF sahifasi, 1'dan). */
+export async function listCarReviews(
+  carId: string,
+  page = 1,
+): Promise<Paginated<Review>> {
+  const { data } = await api.get<Paginated<Review>>(`/cars/${carId}/reviews`, {
+    params: { page },
+  });
   return data;
 }

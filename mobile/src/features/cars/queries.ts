@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { carsApi } from '@/api';
 import type {
@@ -8,12 +13,21 @@ import type {
   SearchCarsParams,
   UpdateCarPayload,
 } from '@/api/types';
+import { nextPageParam } from '@/lib/pagination';
 import { queryKeys } from '@/lib/queryClient';
 
-export function useCars(params: SearchCarsParams) {
-  return useQuery<Paginated<Car>>({
+/**
+ * Mashinalar qidiruvi — cheksiz paginatsiya (DRF page=N, PAGE_SIZE=20).
+ * `enabled=false` bilan so'rovni kechiktirish mumkin (masalan, joylashuv
+ * aniqlangunicha — aks holda ikki marta so'rov ketadi).
+ */
+export function useCars(params: SearchCarsParams, enabled = true) {
+  return useInfiniteQuery({
     queryKey: queryKeys.cars(params),
-    queryFn: () => carsApi.searchCars(params),
+    queryFn: ({ pageParam }) => carsApi.searchCars(params, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => nextPageParam(lastPage.next),
+    enabled,
   });
 }
 

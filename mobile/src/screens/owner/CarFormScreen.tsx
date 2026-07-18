@@ -6,7 +6,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { toApiError } from '@/api';
 import type { CarStatus, FuelPolicy } from '@/api/types';
 import { Button } from '@/components/Button';
-import { Loading } from '@/components/StateViews';
+import { ErrorView, Loading } from '@/components/StateViews';
 import { TextField } from '@/components/TextField';
 import {
   useCar,
@@ -55,6 +55,7 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
   const [fuelPolicy, setFuelPolicy] = useState<FuelPolicy>('full_to_full');
   const [techPassport, setTechPassport] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [yearError, setYearError] = useState<string | null>(null);
 
   // Tahrirlashda mavjud qiymatlarni yuklaymiz.
   const car = carQuery.data;
@@ -82,6 +83,10 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
   }, [editing, navigation]);
 
   if (editing && carQuery.isLoading) return <Loading />;
+  // Tahrirlashda mashina yuklanmasa — bo'sh forma emas, xato + retry ko'rsatamiz.
+  if (editing && carQuery.isError) {
+    return <ErrorView error={carQuery.error} onRetry={() => carQuery.refetch()} />;
+  }
 
   const useDeviceLocation = () => {
     if (deviceCoords) setCoords(deviceCoords);
@@ -114,6 +119,13 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
       setError(t.owner.requiredFields);
       return false;
     }
+    // Yil haqiqatga yaqin oraliqda bo'lishi kerak (1980..keyingi yil).
+    const maxYear = new Date().getFullYear() + 1;
+    const yearNum = Number(year);
+    if (yearNum < 1980 || yearNum > maxYear) {
+      setYearError(t.owner.yearInvalid(maxYear));
+      return false;
+    }
     if (!coords) {
       setError(t.owner.locationNeeded);
       return false;
@@ -123,6 +135,7 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
 
   const onSubmit = () => {
     setError(null);
+    setYearError(null);
     if (!validate() || !coords) return;
 
     const base = {
@@ -144,7 +157,12 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
     if (editing) {
       updateCar.mutate(
         { ...base, status },
-        { onError: (err) => setError(toApiError(err).message) },
+        {
+          // Yaratishdagi kabi muvaffaqiyatda ekrandan chiqamiz — foydalanuvchi
+          // saqlangani haqida aniq signal oladi.
+          onSuccess: () => navigation.goBack(),
+          onError: (err) => setError(toApiError(err).message),
+        },
       );
     } else {
       createCar.mutate(base, {
@@ -173,6 +191,21 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
     ]);
   };
 
+  // Rasm o'chirishdan oldin tasdiq so'raymiz — bexosdan bosishdan himoya.
+  const onDeletePhoto = (photoId: string) => {
+    Alert.alert(t.owner.photoDeleteTitle, t.owner.photoDeleteConfirm, [
+      { text: t.common.cancel, style: 'cancel' },
+      {
+        text: t.owner.photoDeleteBtn,
+        style: 'destructive',
+        onPress: () =>
+          deletePhoto.mutate(photoId, {
+            onError: (err) => setError(toApiError(err).message),
+          }),
+      },
+    ]);
+  };
+
   const photos = car?.photos ?? [];
 
   return (
@@ -192,9 +225,13 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
             <TextField
               label={t.owner.year}
               value={year}
-              onChangeText={(v) => setYear(v.replace(/[^\d]/g, '').slice(0, 4))}
+              onChangeText={(v) => {
+                setYear(v.replace(/[^\d]/g, '').slice(0, 4));
+                if (yearError) setYearError(null);
+              }}
               keyboardType="number-pad"
               placeholder="2020"
+              error={yearError}
             />
           </View>
           <View style={styles.col}>
@@ -311,8 +348,9 @@ export function CarFormScreen({ route, navigation }: RootStackScreenProps<'CarFo
                 <View key={p.id} style={styles.photoWrap}>
                   <Image source={p.image} style={styles.photo} contentFit="cover" />
                   <Pressable
+                    accessibilityRole="button"
                     style={styles.photoDelete}
-                    onPress={() => deletePhoto.mutate(p.id)}
+                    onPress={() => onDeletePhoto(p.id)}
                     hitSlop={8}
                   >
                     <Text style={styles.photoDeleteText}>✕</Text>

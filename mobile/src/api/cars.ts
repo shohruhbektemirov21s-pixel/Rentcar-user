@@ -8,9 +8,15 @@ import type {
   UpdateCarPayload,
 } from './types';
 
-/** Yaqin-atrofdagi / barcha bo'sh mashinalar. lat+lng berilsa geo-qidiruv. */
-export async function searchCars(params: SearchCarsParams): Promise<Paginated<Car>> {
-  const query: Record<string, string> = {};
+/**
+ * Yaqin-atrofdagi / barcha bo'sh mashinalar. lat+lng berilsa geo-qidiruv.
+ * `page` — DRF PageNumberPagination sahifasi (1'dan boshlanadi).
+ */
+export async function searchCars(
+  params: SearchCarsParams,
+  page = 1,
+): Promise<Paginated<Car>> {
+  const query: Record<string, string> = { page: String(page) };
   if (params.lat != null && params.lng != null) {
     query.lat = String(params.lat);
     query.lng = String(params.lng);

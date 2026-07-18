@@ -40,9 +40,15 @@ export function OtpScreen({ route }: RootStackScreenProps<'Otp'>) {
 
   const verify = useMutation({
     mutationFn: () => authApi.verifyOtp(phone, code),
-    onSuccess: (auth) => {
+    onSuccess: async (auth) => {
       // signIn store'ni yangilaydi → RootNavigator ilova oqimiga o'tadi.
-      void signIn(auth);
+      // SecureStore'ga yozish xato bersa, foydalanuvchi jim qolib ketmasin —
+      // xatoni odatdagi UI orqali ko'rsatamiz.
+      try {
+        await signIn(auth);
+      } catch (err) {
+        setError(toApiError(err).message);
+      }
     },
     onError: (err) => setError(toApiError(err).message),
   });

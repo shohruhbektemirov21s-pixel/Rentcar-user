@@ -1,8 +1,15 @@
 import { api } from './client';
 import type { ChatMessage, ChatRoom, Paginated } from './types';
 
-export async function listRooms(): Promise<Paginated<ChatRoom>> {
-  const { data } = await api.get<Paginated<ChatRoom>>('/chat/rooms');
+/**
+ * Xabarlar sahifasi parametri: raqam yoki DRF'ning `last` qiymati
+ * (backend xabarlarni eng eski→yangi tartibda beradi, shuning uchun eng
+ * so'nggi xabarlar OXIRGI sahifada turadi).
+ */
+export type MessagesPageParam = number | 'last';
+
+export async function listRooms(page = 1): Promise<Paginated<ChatRoom>> {
+  const { data } = await api.get<Paginated<ChatRoom>>('/chat/rooms', { params: { page } });
   return data;
 }
 
@@ -12,8 +19,13 @@ export async function openRoom(bookingId: string): Promise<ChatRoom> {
   return data;
 }
 
-export async function listMessages(roomId: string): Promise<Paginated<ChatMessage>> {
-  const { data } = await api.get<Paginated<ChatMessage>>(`/chat/rooms/${roomId}/messages`);
+export async function listMessages(
+  roomId: string,
+  page: MessagesPageParam = 'last',
+): Promise<Paginated<ChatMessage>> {
+  const { data } = await api.get<Paginated<ChatMessage>>(`/chat/rooms/${roomId}/messages`, {
+    params: { page },
+  });
   return data;
 }
 

@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { bookingsApi } from '@/api';
 import type {
@@ -6,15 +11,18 @@ import type {
   CreateBookingPayload,
   CreateIncidentPayload,
   InspectionPhoto,
-  Paginated,
   UploadInspectionPhotoPayload,
 } from '@/api/types';
+import { nextPageParam } from '@/lib/pagination';
 import { queryKeys } from '@/lib/queryClient';
 
+/** Foydalanuvchi bookinglari — cheksiz paginatsiya (DRF page=N, PAGE_SIZE=20). */
 export function useBookings() {
-  return useQuery<Paginated<Booking>>({
+  return useInfiniteQuery({
     queryKey: queryKeys.bookings,
-    queryFn: () => bookingsApi.listBookings(),
+    queryFn: ({ pageParam }) => bookingsApi.listBookings(pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => nextPageParam(lastPage.next),
   });
 }
 

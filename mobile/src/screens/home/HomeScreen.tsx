@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -42,11 +43,20 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
     [coords, debouncedSearch],
   );
 
-  // Joylashuv hali aniqlanmagan bo'lsa kutamiz (aks holda ikki marta so'rov).
+  // Joylashuv aniqlangunicha so'rovni o'chirib turamiz (enabled=false) —
+  // aks holda avval koordinatasiz, keyin koordinatali ikki so'rov ketadi.
   const waitingForLocation = locStatus === 'idle' || locStatus === 'loading';
-  const query = useCars(params);
+  const query = useCars(params, !waitingForLocation);
 
-  const cars = query.data?.results ?? [];
+  // Barcha yuklangan sahifalarni bitta ro'yxatga yig'amiz.
+  const cars = useMemo(
+    () => query.data?.pages.flatMap((page) => page.results) ?? [],
+    [query.data],
+  );
+
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
+  };
 
   const renderItem = ({ item }: { item: Car }) => (
     <CarCard car={item} onPress={() => navigation.navigate('CarDetail', { carId: item.id })} />
@@ -119,9 +129,16 @@ export function HomeScreen({ navigation }: MainTabScreenProps<'Home'>) {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={<EmptyState title={t.home.empty} />}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            query.isFetchingNextPage ? (
+              <ActivityIndicator color={palette.primary} style={styles.footerSpinner} />
+            ) : null
+          }
           refreshControl={
             <RefreshControl
-              refreshing={query.isRefetching}
+              refreshing={query.isRefetching && !query.isFetchingNextPage}
               onRefresh={() => query.refetch()}
               tintColor={palette.primary}
             />
@@ -174,4 +191,5 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, height: 48, color: palette.text, ...typography.body },
   notice: { ...typography.caption, color: palette.warning },
   list: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  footerSpinner: { marginVertical: spacing.md },
 });

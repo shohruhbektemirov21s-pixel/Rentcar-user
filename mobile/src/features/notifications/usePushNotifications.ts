@@ -58,19 +58,22 @@ export function usePushNotifications(): void {
 
   // Bosilgan bildirishnoma → deep-link (ilova ochiq yoki fondan qaytganda).
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    const handleResponse = (response: Notifications.NotificationResponse) => {
+      // Aniq chiqib ketgan foydalanuvchini auth-himoyalangan ekranga olib
+      // bormaymiz. Bootstrap paytida (loading/error) esa navigateFromPush
+      // intentni navbatga saqlaydi va u onReady'da hal bo'ladi.
+      if (useAuthStore.getState().status === 'unauthenticated') return;
       navigateFromPush(
         response.notification.request.content.data as Record<string, unknown> | undefined,
       );
-    });
+    };
 
-    // Sovuq start: ilova push bosish orqali ochilgan bo'lsa.
+    const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
+
+    // Sovuq start: ilova push bosish orqali ochilgan bo'lsa. Navigator hali
+    // tayyor bo'lmasa, navigateFromPush intentni navbatga saqlaydi.
     void Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) {
-        navigateFromPush(
-          response.notification.request.content.data as Record<string, unknown> | undefined,
-        );
-      }
+      if (response) handleResponse(response);
     });
 
     return () => sub.remove();

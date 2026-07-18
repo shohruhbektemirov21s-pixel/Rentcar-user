@@ -1,14 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { reviewsApi } from '@/api';
-import type { CreateReviewPayload, Paginated, Review } from '@/api/types';
+import type { CreateReviewPayload } from '@/api/types';
+import { nextPageParam } from '@/lib/pagination';
 import { queryKeys } from '@/lib/queryClient';
 
-/** Mashina sharhlari — birinchi sahifa (CarDetail "Sharhlar" bo'limi). */
+/**
+ * Mashina sharhlari (CarDetail "Sharhlar" bo'limi) — cheksiz paginatsiya;
+ * keyingi sahifa "Yana ko'rsatish" tugmasi bilan yuklanadi.
+ */
 export function useCarReviews(carId: string) {
-  return useQuery<Paginated<Review>>({
+  return useInfiniteQuery({
     queryKey: queryKeys.carReviews(carId),
-    queryFn: () => reviewsApi.listCarReviews(carId),
+    queryFn: ({ pageParam }) => reviewsApi.listCarReviews(carId, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => nextPageParam(lastPage.next),
     enabled: !!carId,
   });
 }

@@ -17,7 +17,11 @@ import { CarFormScreen } from '@/screens/owner/CarFormScreen';
 import { useAuthStore } from '@/store/authStore';
 
 import { MainTabs } from './MainTabs';
-import { navigationRef } from './navigationRef';
+import {
+  clearPendingPushRoute,
+  flushPendingPushRoute,
+  navigationRef,
+} from './navigationRef';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -51,8 +55,19 @@ export function RootNavigator() {
 
   const authed = status === 'authenticated';
 
+  // Sovuq startda push bosilgan bo'lsa, intent navbatda turadi: navigator
+  // tayyor bo'lgach — login qilingan bo'lsa bajaramiz, aks holda bekor qilamiz
+  // (auth-himoyalangan ekranlarga kirib qolmaslik uchun).
+  const onNavigationReady = () => {
+    if (useAuthStore.getState().status === 'authenticated') {
+      flushPendingPushRoute();
+    } else {
+      clearPendingPushRoute();
+    }
+  };
+
   return (
-    <NavigationContainer ref={navigationRef} theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme} onReady={onNavigationReady}>
       <Stack.Navigator
         screenOptions={{
           headerStyle: { backgroundColor: palette.surface },

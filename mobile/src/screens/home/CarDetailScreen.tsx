@@ -39,7 +39,8 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
   const photos = car.photos.length ? car.photos.map((p) => p.image) : [PLACEHOLDER];
   const bookable = isCarBookable(car.status);
   const ratingBadge = formatRatingBadge(car.rating_avg, car.rating_count);
-  const reviews = reviewsQuery.data?.results ?? [];
+  // Barcha yuklangan sharh sahifalari bitta ro'yxatda.
+  const reviews = reviewsQuery.data?.pages.flatMap((page) => page.results) ?? [];
 
   const onBook = () => {
     if (!canRent) {
@@ -109,7 +110,8 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
             <Text style={styles.ownerName}>{car.owner.full_name || '—'}</Text>
           </View>
 
-          {/* Sharhlar (M7.1) — birinchi sahifa */}
+          {/* Sharhlar (M7.1) — paginatsiyalangan; ScrollView ichida bo'lgani
+              uchun keyingi sahifa "Yana ko'rsatish" tugmasi bilan yuklanadi. */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>{t.car.reviews}</Text>
             {reviewsQuery.isLoading ? (
@@ -119,7 +121,19 @@ export function CarDetailScreen({ route, navigation }: RootStackScreenProps<'Car
                 <EmptyState title={t.car.reviewsEmpty} />
               </View>
             ) : (
-              reviews.map((review) => <ReviewItem key={review.id} review={review} />)
+              <>
+                {reviews.map((review) => (
+                  <ReviewItem key={review.id} review={review} />
+                ))}
+                {reviewsQuery.hasNextPage ? (
+                  <Button
+                    title={t.common.loadMore}
+                    variant="secondary"
+                    loading={reviewsQuery.isFetchingNextPage}
+                    onPress={() => reviewsQuery.fetchNextPage()}
+                  />
+                ) : null}
+              </>
             )}
           </View>
         </View>

@@ -33,7 +33,13 @@ import { useAuthStore } from '@/store/authStore';
 
 import { InspectionSection } from './InspectionSection';
 
-export function BookingDetailScreen({ route, navigation }: RootStackScreenProps<'BookingDetail'>) {
+export function BookingDetailScreen(props: RootStackScreenProps<'BookingDetail'>) {
+  // key={bookingId}: push boshqa bookingni ochsa, param yangilanadi — keyed
+  // remount lokal holatni (error/reviewed/modallar) eski bookingdan tozalaydi.
+  return <BookingDetailContent key={props.route.params.bookingId} {...props} />;
+}
+
+function BookingDetailContent({ route, navigation }: RootStackScreenProps<'BookingDetail'>) {
   const { bookingId } = route.params;
   const currentUserId = useAuthStore((s) => s.user?.id);
   const query = useBooking(bookingId);
