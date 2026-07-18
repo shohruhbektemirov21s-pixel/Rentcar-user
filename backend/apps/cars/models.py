@@ -12,6 +12,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.common.models import BaseModel
+from apps.common.validators import IMAGE_UPLOAD_VALIDATORS
 
 
 class CarStatus(models.TextChoices):
@@ -36,7 +37,10 @@ class Car(BaseModel):
     plate_number = models.CharField("Davlat raqami", max_length=15, unique=True)
 
     price_per_day = models.DecimalField(
-        "Kunlik narx", max_digits=10, decimal_places=2, validators=[MinValueValidator(0)]
+        "Kunlik narx",
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0"))],
     )
     # None bo'lsa — avtomatik (narx * DEPOSIT_DEFAULT_RATE).
     deposit_amount = models.DecimalField(
@@ -45,7 +49,7 @@ class Car(BaseModel):
         decimal_places=2,
         null=True,
         blank=True,
-        validators=[MinValueValidator(0)],
+        validators=[MinValueValidator(Decimal("0"))],
     )
 
     # M7.5 — ijara shartlari: null = kunlik km cheklovi yo'q.
@@ -93,7 +97,7 @@ def car_photo_path(instance: "CarPhoto", filename: str) -> str:
 
 class CarPhoto(BaseModel):
     car = models.ForeignKey(Car, on_delete=models.CASCADE, related_name="photos")
-    image = models.ImageField(upload_to=car_photo_path)
+    image = models.ImageField(upload_to=car_photo_path, validators=IMAGE_UPLOAD_VALIDATORS)
     order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:

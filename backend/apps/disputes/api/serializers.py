@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.common.serializer_fields import ValidatedImageField
 from apps.disputes.models import Dispute, DisputeType
 
 
@@ -35,7 +36,7 @@ class DisputeCreateSerializer(serializers.Serializer):
     type = serializers.ChoiceField(
         choices=DisputeType.choices, required=False, default=DisputeType.DEPOSIT
     )
-    image = serializers.ImageField(required=False, allow_null=True, default=None)
+    image = ValidatedImageField(required=False, allow_null=True, default=None)
 
 
 class DisputeResolveSerializer(serializers.Serializer):

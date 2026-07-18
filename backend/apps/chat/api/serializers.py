@@ -3,6 +3,7 @@ from rest_framework import serializers
 from apps.bookings.models import Booking
 from apps.chat import services
 from apps.chat.models import Message
+from apps.common.serializer_fields import ValidatedImageField
 
 
 class MessagePeerSerializer(serializers.Serializer):
@@ -88,4 +89,4 @@ class RoomCreateSerializer(serializers.Serializer):
 
 class MessageCreateSerializer(serializers.Serializer):
     text = serializers.CharField(required=False, allow_blank=True, default="")
-    image = serializers.ImageField(required=False, allow_null=True)
+    image = ValidatedImageField(required=False, allow_null=True)

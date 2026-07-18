@@ -181,6 +181,11 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Media yuklash cheklovi: bitta rasm shu MB'dan oshmasin (apps.common.validators).
+MEDIA_UPLOAD_MAX_MB = env.int("MEDIA_UPLOAD_MAX_MB", default=5)
+# Django'ning umumiy so'rov-tanasi cheklovi ham rasm limitiga mos bo'lsin.
+DATA_UPLOAD_MAX_MEMORY_SIZE = MEDIA_UPLOAD_MAX_MB * 1024 * 1024
+
 # --- Tashqi provayder adapterlari (M1–M3) ---------------------------------
 # Har bir integratsiya settings orqali almashadi: dev'da Fake, prod'da real.
 SMS_BACKEND = env("SMS_BACKEND", default="apps.notifications.sms.fake.FakeSmsProvider")

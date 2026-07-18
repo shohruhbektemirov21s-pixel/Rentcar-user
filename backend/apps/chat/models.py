@@ -8,6 +8,7 @@ from django.conf import settings
 from django.db import models
 
 from apps.common.models import BaseModel
+from apps.common.validators import IMAGE_UPLOAD_VALIDATORS
 
 
 class ChatRoom(BaseModel):
@@ -53,7 +54,9 @@ class Message(BaseModel):
     )
     # Faqat rasm ham yuborilishi mumkin — shuning uchun matn bo'sh bo'lishi mumkin.
     text = models.TextField(blank=True)
-    image = models.ImageField(null=True, blank=True, upload_to=chat_image_path)
+    image = models.ImageField(
+        null=True, blank=True, upload_to=chat_image_path, validators=IMAGE_UPLOAD_VALIDATORS
+    )
     is_read = models.BooleanField(default=False)
 
     class Meta:

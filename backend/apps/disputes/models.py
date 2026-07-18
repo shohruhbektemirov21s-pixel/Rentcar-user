@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import models
 
 from apps.common.models import BaseModel
+from apps.common.validators import IMAGE_UPLOAD_VALIDATORS
 
 
 class DisputeStatus(models.TextChoices):
@@ -40,7 +41,11 @@ class Dispute(BaseModel):
         "Turi", max_length=16, choices=DisputeType.choices, default=DisputeType.DEPOSIT
     )
     image = models.ImageField(
-        "Dalil", null=True, blank=True, upload_to=dispute_image_path
+        "Dalil",
+        null=True,
+        blank=True,
+        upload_to=dispute_image_path,
+        validators=IMAGE_UPLOAD_VALIDATORS,
     )
     status = models.CharField(
         max_length=20,

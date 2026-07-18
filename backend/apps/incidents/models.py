@@ -1,9 +1,12 @@
 """Zarar yoki jarima — zalogdan ushlab qolish uchun asos (README §6.1)."""
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.common.models import BaseModel
+from apps.common.validators import IMAGE_UPLOAD_VALIDATORS
 
 
 class IncidentType(models.TextChoices):
@@ -17,7 +20,7 @@ class Incident(BaseModel):
     )
     type = models.CharField(max_length=16, choices=IncidentType.choices)
     amount = models.DecimalField(
-        max_digits=10, decimal_places=2, validators=[MinValueValidator(0)]
+        max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0"))]
     )
     description = models.TextField(blank=True)
     created_by = models.ForeignKey(
@@ -39,7 +42,7 @@ def incident_photo_path(instance: "IncidentPhoto", filename: str) -> str:
 
 class IncidentPhoto(BaseModel):
     incident = models.ForeignKey(Incident, on_delete=models.CASCADE, related_name="photos")
-    image = models.ImageField(upload_to=incident_photo_path)
+    image = models.ImageField(upload_to=incident_photo_path, validators=IMAGE_UPLOAD_VALIDATORS)
 
     class Meta:
         verbose_name = "Nizo dalili"

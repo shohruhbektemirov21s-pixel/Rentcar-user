@@ -10,6 +10,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.common.models import BaseModel
+from apps.common.validators import IMAGE_UPLOAD_VALIDATORS
 
 
 class BookingStatus(models.TextChoices):
@@ -87,7 +88,7 @@ class InspectionPhoto(BaseModel):
     slot = models.PositiveSmallIntegerField(
         validators=[MinValueValidator(1), MaxValueValidator(6)]
     )
-    image = models.ImageField(upload_to=inspection_photo_path)
+    image = models.ImageField(upload_to=inspection_photo_path, validators=IMAGE_UPLOAD_VALIDATORS)
     odometer_km = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:

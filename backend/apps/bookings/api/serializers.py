@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from apps.bookings.models import Booking, InspectionPhase, InspectionPhoto
 from apps.cars.models import Car
+from apps.common.serializer_fields import ValidatedImageField
 
 
 class BookingCarSerializer(serializers.Serializer):
@@ -74,5 +75,5 @@ class InspectionPhotoSerializer(serializers.ModelSerializer):
 class InspectionPhotoCreateSerializer(serializers.Serializer):
     phase = serializers.ChoiceField(choices=InspectionPhase.choices)
     slot = serializers.IntegerField(min_value=1, max_value=6)
-    image = serializers.ImageField()
+    image = ValidatedImageField()
     odometer_km = serializers.IntegerField(required=False, allow_null=True, min_value=0)

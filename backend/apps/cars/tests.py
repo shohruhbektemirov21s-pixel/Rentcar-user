@@ -113,6 +113,35 @@ class TestCarCrud:
         assert resp.status_code == 201
         assert car.photos.count() == 1
 
+    def test_photo_oversized_rejected(self, auth_client, settings):
+        """Task: MEDIA_UPLOAD_MAX_MB dan katta rasm toza 400 bilan rad etiladi."""
+        settings.MEDIA_UPLOAD_MAX_MB = 1
+        car = CarFactory(owner=auth_client.user)
+        big = _image_file()
+        big.seek(0, io.SEEK_END)
+        big.write(b"\0" * (1024 * 1024 + 1))  # JPEG oxiriga shovqin — hajm > 1 MB
+        big.seek(0)
+        resp = auth_client.post(
+            reverse("cars:car-photos", args=[car.id]),
+            {"image": big},
+            format="multipart",
+        )
+        assert resp.status_code == 400
+        assert car.photos.count() == 0
+
+    def test_photo_wrong_extension_rejected(self, auth_client):
+        """Faqat jpg/jpeg/png/webp qabul qilinadi — .gif rad etiladi."""
+        car = CarFactory(owner=auth_client.user)
+        bad = _image_file()
+        bad.name = "car.gif"
+        resp = auth_client.post(
+            reverse("cars:car-photos", args=[car.id]),
+            {"image": bad},
+            format="multipart",
+        )
+        assert resp.status_code == 400
+        assert car.photos.count() == 0
+
     def test_m7_fields_create_and_dto(self, auth_client):
         """M7.5 — km_limit / fuel_policy / tech_passport_no yoziladi va o'qiladi."""
         payload = {
